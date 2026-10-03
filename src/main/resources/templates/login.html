@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login</title>
+    <link rel="stylesheet" href="/static/login.css">
+</head>
+<body>
+    <div id="login-box">
+        <div id="login-header">
+            <h2>Log in</h2>
+        </div>
+        <form id="login-form">
+            <input type="text" id="username-field" name="username" placeholder="Username" aria-label="Username" autocomplete="username">
+
+            <div id="password-field-wrapper">
+                <input type="password" id="password-field" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password">
+                <button type="button" id="password-toggle" aria-label="Show password" title="Show password">
+                    <svg id="password-hidden-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
+                        <path d="M3 3 21 21"></path>
+                    </svg>
+                    <svg id="password-visible-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                </button>
+            </div>
+
+            <input type="password" id="confirm-password-field" name="confirm-password" placeholder="Re-enter password" aria-label="Re-enter password" autocomplete="new-password" hidden>
+
+            <label id="remember-me-row" for="remember-me">
+                <input type="checkbox" id="remember-me" name="remember-me">
+                Remember me
+            </label>
+
+            <button type="submit" id="login-button">Log in</button>
+        </form>
+        <p class="auth-switch">
+            <span id="auth-switch-prompt">Don't have an account?</span><br>
+            <a id="auth-switch-link" href="#register">Register</a>
+        </p>
+    </div>
+        
+    <script src="/static/login.js"></script>
+</body>
+</html>

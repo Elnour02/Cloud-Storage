@@ -10,18 +10,16 @@ import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class HttpServer {
+public class Server {
 
     private Map<String, String> env;
     private int port;
     private Path storagePath;
 
-    public HttpServer() {
+    public Server() {
         loadEnv();
         port = Integer.parseInt(env.get("PORT"));
-        storagePath = Path.of(env.get("STORAGE_PATH"))
-            .toAbsolutePath()
-            .normalize();
+        storagePath = Path.of(env.get("STORAGE_PATH")).toAbsolutePath().normalize();
     }
 
     public void start() {
@@ -112,16 +110,13 @@ public class HttpServer {
 
                     if (requestMethod.equalsIgnoreCase("GET")) {
                         if (path.equals("/")) 
-                            sendIndex(os);
+                            sendLogin(os);
 
-                        else if (path.equals("/static/style.css")) 
-                            sendStaticFile(os, "static/style.css", "text/css");
+                        else if (path.equals("/static/login.css")) 
+                            sendStaticFile(os, "static/login.css", "text/css");
 
-                        else if (path.equals("/static/app.js")) 
-                            sendStaticFile(os, "static/app.js", "application/javascript");
-                        
-                        else if (path.equals("/api/files"))
-                            sendFiles(os);
+                        else if (path.equals("/static/login.js")) 
+                            sendStaticFile(os, "static/login.js", "application/javascript");
 
                         else
                             sendTextResponse(os, "404 Not Found", "Not Found");
@@ -142,13 +137,13 @@ public class HttpServer {
         }
     }
 
-    private void sendIndex(OutputStream os) {
-        sendStaticFile(os, "templates/index.html", "text/html");
+    private void sendLogin(OutputStream os) {
+        sendStaticFile(os, "templates/login.html", "text/html");
     }
 
     private void sendStaticFile(OutputStream os, String resourceName, String contentType) {
         try {
-            InputStream resource = HttpServer.class.getClassLoader().getResourceAsStream(resourceName);
+            InputStream resource = Server.class.getClassLoader().getResourceAsStream(resourceName);
 
             if (resource == null) {
                 sendTextResponse(os, "404 Not Found", "Not Found");
@@ -168,49 +163,6 @@ public class HttpServer {
         } 
         catch (IOException e) {
             System.out.println("Static File Error: " + e);
-        }
-    }
-
-    private void sendFiles(OutputStream os) {
-        try {
-            StringBuilder json = new StringBuilder("[");
-            boolean first = true;
-
-            DirectoryStream<Path> s = Files.newDirectoryStream(storagePath);
-
-            for (Path path : s) {
-
-                if (!first)
-                    json.append(",");
-
-                first = false;
-
-                json.append("{");
-
-                json.append("\"name\":\"");
-                json.append(
-                        path.getFileName()
-                                .toString()
-                                .replace("\\", "\\\\")
-                                .replace("\"", "\\\"")
-                );
-                json.append("\",");
-
-                json.append("\"directory\":");
-                json.append(Files.isDirectory(path));
-
-                json.append("}");
-            }
-
-            json.append("]");
-
-            sendTextResponse(os, "200 OK", json.toString(), "application/json");
-
-            s.close();
-        } 
-        catch (IOException e) {
-            System.out.println("List Files Error: " + e);
-            sendTextResponse(os, "500 Internal Server Error", "Could not read storage.");
         }
     }
 
