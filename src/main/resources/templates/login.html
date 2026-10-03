@@ -14,21 +14,28 @@
         <form id="login-form">
             <input type="text" id="username-field" name="username" placeholder="Username" aria-label="Username" autocomplete="username">
 
-            <div id="password-field-wrapper">
-                <input type="password" id="password-field" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password">
-                <button type="button" id="password-toggle" aria-label="Show password" title="Show password">
-                    <svg id="password-hidden-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
-                        <path d="M3 3 21 21"></path>
-                    </svg>
-                    <svg id="password-visible-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
-                        <circle cx="12" cy="12" r="3"></circle>
-                    </svg>
-                </button>
+            <div id="password-field-group">
+                <div id="password-field-wrapper">
+                    <input type="password" id="password-field" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" aria-describedby="password-space-message password-length-message">
+                    <button type="button" id="password-toggle" aria-label="Show password" title="Show password">
+                        <svg id="password-hidden-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
+                            <path d="M3 3 21 21"></path>
+                        </svg>
+                        <svg id="password-visible-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                    </button>
+                </div>
+                <p id="password-length-message" class="password-validation-message" hidden aria-live="polite">Password can max be 25 characters</p>
             </div>
 
-            <input type="password" id="confirm-password-field" name="confirm-password" placeholder="Re-enter password" aria-label="Re-enter password" autocomplete="new-password" hidden>
+            <div id="confirm-password-field-wrapper" hidden>
+                <input type="password" id="confirm-password-field" name="confirm-password" placeholder="Re-enter password" aria-label="Re-enter password" autocomplete="new-password" aria-describedby="confirm-password-length-message password-match-message">
+                <p id="confirm-password-length-message" class="password-validation-message" hidden aria-live="polite">Password can max be 25 characters</p>
+                <p id="password-match-message" hidden aria-live="polite">Passwords do not match</p>
+            </div>
 
             <label id="remember-me-row" for="remember-me">
                 <input type="checkbox" id="remember-me" name="remember-me">
