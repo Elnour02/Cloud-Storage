@@ -110,13 +110,13 @@ public class Server {
 
                     if (requestMethod.equalsIgnoreCase("GET")) {
                         if (path.equals("/")) 
-                            sendLogin(os);
+                            sendFile(os, "templates/login.html", "text/html");
 
                         else if (path.equals("/static/login.css")) 
-                            sendStaticFile(os, "static/login.css", "text/css");
+                            sendFile(os, "static/login.css", "text/css");
 
                         else if (path.equals("/static/login.js")) 
-                            sendStaticFile(os, "static/login.js", "application/javascript");
+                            sendFile(os, "static/login.js", "application/javascript");
 
                         else
                             sendTextResponse(os, "404 Not Found", "Not Found");
@@ -138,10 +138,10 @@ public class Server {
     }
 
     private void sendLogin(OutputStream os) {
-        sendStaticFile(os, "templates/login.html", "text/html");
+        sendFile(os, "templates/login.html", "text/html");
     }
 
-    private void sendStaticFile(OutputStream os, String resourceName, String contentType) {
+    private void sendFile(OutputStream os, String resourceName, String contentType) {
         try {
             InputStream resource = Server.class.getClassLoader().getResourceAsStream(resourceName);
 
@@ -153,9 +153,9 @@ public class Server {
             byte[] data = resource.readAllBytes();
 
             String response =
-                    "HTTP/1.1 200 OK"
-                    + "Content-Type: " + contentType + "\n"
-                    + "Content-Length: " + data.length + "\n\n";
+                    "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Length: " + data.length + "\r\n\r\n";
 
             os.write(response.getBytes());
             os.write(data);
@@ -175,9 +175,9 @@ public class Server {
             byte[] data = message.getBytes();
 
             String response =
-                    "HTTP/1.1 " + status + "\n"
-                    + "Content-Type: " + contentType + "\n"
-                    + "Content-Length: " + data.length + "\n\n";
+                    "HTTP/1.1 " + status + "\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Length: " + data.length + "\r\n\r\n";
 
             os.write(response.getBytes());
             os.write(data);

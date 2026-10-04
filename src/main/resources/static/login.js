@@ -1,15 +1,14 @@
+const usernameInput = document.getElementById("username-field");
+const usernameValidationMessage = document.getElementById("username-validation-message");
 const passwordInput = document.getElementById("password-field");
 const passwordToggle = document.getElementById("password-toggle");
 const passwordHiddenIcon = document.getElementById("password-hidden-icon");
 const passwordVisibleIcon = document.getElementById("password-visible-icon");
 const confirmPasswordInput = document.getElementById("confirm-password-field");
 const confirmPasswordWrapper = document.getElementById("confirm-password-field-wrapper");
-const passwordSpaceMessage = document.getElementById("password-space-message");
-const confirmPasswordSpaceMessage = document.getElementById("confirm-password-space-message");
 const passwordLengthMessage = document.getElementById("password-length-message");
 const confirmPasswordLengthMessage = document.getElementById("confirm-password-length-message");
 const passwordMatchMessage = document.getElementById("password-match-message");
-const rememberMeRow = document.getElementById("remember-me-row");
 const authHeader = document.querySelector("#login-header h2");
 const authButton = document.getElementById("login-button");
 const authSwitchPrompt = document.getElementById("auth-switch-prompt");
@@ -33,31 +32,40 @@ function updateAuthMode() {
     authButton.textContent = isRegisterMode ? "Register" : "Log in";
     document.title = isRegisterMode ? "Register" : "Login";
     confirmPasswordWrapper.hidden = !isRegisterMode;
-    rememberMeRow.hidden = isRegisterMode;
     passwordInput.autocomplete = isRegisterMode ? "new-password" : "current-password";
     authSwitchPrompt.textContent = isRegisterMode ? "Already have an account?" : "Don't have an account?";
     authSwitchLink.textContent = isRegisterMode ? "Login" : "Register";
     authSwitchLink.href = isRegisterMode ? "#login" : "#register";
-    updatePasswordValidation();
+    updateInputValidation();
 }
 
-function updatePasswordValidation() {
-    const passwordTooLong = passwordInput.value.length > 25;
-    const confirmPasswordTooLong = confirmPasswordInput.value.length > 25;
-    const passwordsDontMatch = passwordInput.value.length > 0
+function updateInputValidation() {
+    const isRegisterMode = window.location.hash === "#register";
+    const usernameEmpty = usernameInput.value.length === 0;
+    const usernameInvalid = isRegisterMode && !usernameEmpty && !/^[a-zA-Z0-9_-]+$/.test(usernameInput.value);
+    const passwordEmpty = passwordInput.value.length === 0;
+    const confirmPasswordEmpty = confirmPasswordInput.value.length === 0;
+    const passwordTooShort = isRegisterMode && !passwordEmpty && passwordInput.value.length < 15;
+    const confirmPasswordTooShort = isRegisterMode && !confirmPasswordEmpty && confirmPasswordInput.value.length < 15;
+    const passwordsDontMatch = isRegisterMode
+        && passwordInput.value.length > 0
         && confirmPasswordInput.value.length > 0
         && passwordInput.value !== confirmPasswordInput.value;
 
-    passwordLengthMessage.hidden = !passwordTooLong;
-    confirmPasswordLengthMessage.hidden = !confirmPasswordTooLong;
+    usernameValidationMessage.hidden = !usernameInvalid;
+    passwordLengthMessage.hidden = !passwordTooShort;
+    confirmPasswordLengthMessage.hidden = !confirmPasswordTooShort;
     passwordMatchMessage.hidden = !passwordsDontMatch;
-    passwordInput.setAttribute("aria-invalid", String((passwordTooLong)));
-    confirmPasswordInput.setAttribute("aria-invalid", String((confirmPasswordTooLong || passwordsDontMatch)));
-    authButton.disabled = passwordTooLong || confirmPasswordTooLong || passwordsDontMatch;
+    usernameInput.setAttribute("aria-invalid", String(usernameInvalid));
+    passwordInput.setAttribute("aria-invalid", String(passwordTooShort || passwordsDontMatch));
+    confirmPasswordInput.setAttribute("aria-invalid", String(confirmPasswordTooShort || passwordsDontMatch));
+    authButton.disabled = isRegisterMode
+        && (usernameEmpty || usernameInvalid || passwordEmpty || passwordTooShort || confirmPasswordEmpty || confirmPasswordTooShort || passwordsDontMatch);
 }
 
-passwordInput.addEventListener("input", updatePasswordValidation);
-confirmPasswordInput.addEventListener("input", updatePasswordValidation);
+usernameInput.addEventListener("input", updateInputValidation);
+passwordInput.addEventListener("input", updateInputValidation);
+confirmPasswordInput.addEventListener("input", updateInputValidation);
 
 window.addEventListener("hashchange", updateAuthMode);
 updateAuthMode();
