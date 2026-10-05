@@ -13,17 +13,7 @@ const authHeader = document.querySelector("#login-header h2");
 const authButton = document.getElementById("login-button");
 const authSwitchPrompt = document.getElementById("auth-switch-prompt");
 const authSwitchLink = document.getElementById("auth-switch-link");
-
-passwordToggle.addEventListener("click", () => {
-    const isVisible = passwordInput.type === "password";
-    const label = isVisible ? "Hide password" : "Show password";
-
-    passwordInput.type = isVisible ? "text" : "password";
-    confirmPasswordInput.type = isVisible ? "text" : "password";
-    passwordToggle.setAttribute("aria-label", label);
-    passwordToggle.title = label;
-    passwordToggle.classList.toggle("is-visible", isVisible);
-});
+const loginForm = document.getElementById("login-form");
 
 function updateAuthMode() {
     const isRegisterMode = window.location.hash === "#register";
@@ -62,6 +52,54 @@ function updateInputValidation() {
     authButton.disabled = isRegisterMode
         && (usernameEmpty || usernameInvalid || passwordEmpty || passwordTooShort || confirmPasswordEmpty || confirmPasswordTooShort || passwordsDontMatch);
 }
+
+passwordToggle.addEventListener("click", () => {
+    const isVisible = passwordInput.type === "password";
+    const label = isVisible ? "Hide password" : "Show password";
+
+    passwordInput.type = isVisible ? "text" : "password";
+    confirmPasswordInput.type = isVisible ? "text" : "password";
+    passwordToggle.setAttribute("aria-label", label);
+    passwordToggle.title = label;
+    passwordToggle.classList.toggle("is-visible", isVisible);
+});
+
+loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const isRegisterMode = window.location.hash === "#register";
+
+    const username = usernameInput.value;
+    const password = passwordInput.value;
+
+    if (isRegisterMode) {
+        const confirmPassword = confirmPasswordInput.value;
+
+        const response = await fetch("/register", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                username: username,
+                password: password,
+                confirmPassword: confirmPassword
+            })
+        });
+    } 
+    else {
+        const response = await fetch("/login", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                username: username,
+                password: password
+            })
+        });
+    }
+});
 
 usernameInput.addEventListener("input", updateInputValidation);
 passwordInput.addEventListener("input", updateInputValidation);
