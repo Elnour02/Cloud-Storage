@@ -14,6 +14,7 @@ const authButton = document.getElementById("login-button");
 const authSwitchPrompt = document.getElementById("auth-switch-prompt");
 const authSwitchLink = document.getElementById("auth-switch-link");
 const loginForm = document.getElementById("login-form");
+const loginErrorMessage = document.getElementById("login-error-message");
 
 function updateAuthMode() {
     const isRegisterMode = window.location.hash === "#register";
@@ -30,6 +31,9 @@ function updateAuthMode() {
 }
 
 function updateInputValidation() {
+    loginErrorMessage.hidden = true;
+    loginErrorMessage.textContent = "";
+
     const isRegisterMode = window.location.hash === "#register";
     const usernameEmpty = usernameInput.value.length === 0;
     const usernameInvalid = isRegisterMode && !usernameEmpty && !/^[a-zA-Z0-9_-]+$/.test(usernameInput.value);
@@ -86,6 +90,15 @@ loginForm.addEventListener("submit", async (event) => {
                 confirmPassword: confirmPassword
             })
         });
+        console.log("Register response status:", response.status);
+        if (response.status === 400) {
+            const errorMessage = await response.text();
+            if (errorMessage === "Username already exists") {
+                loginErrorMessage.textContent = errorMessage;
+                loginErrorMessage.hidden = false;
+                usernameInput.setAttribute("aria-invalid", "true");
+            }
+        }
     } 
     else {
         const response = await fetch("/login", {
@@ -98,6 +111,13 @@ loginForm.addEventListener("submit", async (event) => {
                 password: password
             })
         });
+        console.log("Login response status:", response.status);
+        if (!response.ok) {
+            loginErrorMessage.textContent = await response.text();
+            loginErrorMessage.hidden = false;
+            usernameInput.setAttribute("aria-invalid", "true");
+            passwordInput.setAttribute("aria-invalid", "true");
+        }
     }
 });
 
