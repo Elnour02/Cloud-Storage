@@ -36,11 +36,11 @@ function updateInputValidation() {
 
     const isRegisterMode = window.location.hash === "#register";
     const usernameEmpty = usernameInput.value.length === 0;
-    const usernameInvalid = isRegisterMode && !usernameEmpty && !/^[a-zA-Z0-9_-]+$/.test(usernameInput.value);
+    const usernameInvalid = isRegisterMode && !usernameEmpty && !/^[\p{L}0-9_-]+$/u.test(usernameInput.value);
     const passwordEmpty = passwordInput.value.length === 0;
     const confirmPasswordEmpty = confirmPasswordInput.value.length === 0;
-    const passwordTooShort = isRegisterMode && !passwordEmpty && passwordInput.value.length < 15;
-    const confirmPasswordTooShort = isRegisterMode && !confirmPasswordEmpty && confirmPasswordInput.value.length < 15;
+    const passwordTooShort = isRegisterMode && !passwordEmpty && passwordInput.value.length < 8;
+    const confirmPasswordTooShort = isRegisterMode && !confirmPasswordEmpty && confirmPasswordInput.value.length < 8;
     const passwordsDontMatch = isRegisterMode
         && passwordInput.value.length > 0
         && confirmPasswordInput.value.length > 0
@@ -91,7 +91,7 @@ loginForm.addEventListener("submit", async (event) => {
             })
         });
         console.log("Register response status:", response.status);
-        if (response.status === 400) {
+        if (response.status === 409) {
             const errorMessage = await response.text();
             if (errorMessage === "Username already exists") {
                 loginErrorMessage.textContent = errorMessage;
