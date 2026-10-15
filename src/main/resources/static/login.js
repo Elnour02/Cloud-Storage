@@ -79,7 +79,7 @@ loginForm.addEventListener("submit", async (event) => {
     if (isRegisterMode) {
         const confirmPassword = confirmPasswordInput.value;
 
-        const response = await fetch("/register", {
+        const response = await fetch("/api/auth/register", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -101,7 +101,7 @@ loginForm.addEventListener("submit", async (event) => {
         }
     } 
     else {
-        const response = await fetch("/login", {
+        const response = await fetch("/api/auth/login", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"

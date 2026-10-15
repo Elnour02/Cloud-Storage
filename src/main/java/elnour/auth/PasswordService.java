@@ -30,26 +30,6 @@ public class PasswordService {
         }
     }
 
-    private void generateArgon2Hash(String password, byte[] salt, byte[] hash) {
-        byte[] passwordBytes = password.getBytes(StandardCharsets.UTF_8);
-        Argon2Parameters parameters = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
-                .withVersion(Argon2Parameters.ARGON2_VERSION_13)
-                .withIterations(3)
-                .withMemoryAsKB(65536)
-                .withParallelism(1)
-                .withSalt(salt)
-                .build();
-
-        try {
-            Argon2BytesGenerator generator = new Argon2BytesGenerator();
-            generator.init(parameters);
-            generator.generateBytes(passwordBytes, hash);
-        }
-        finally {
-            java.util.Arrays.fill(passwordBytes, (byte) 0);
-        }
-    }
-
     public boolean verifyPassword(String password, String encodedHash) {
         if (encodedHash == null)
             return false;
@@ -87,6 +67,26 @@ public class PasswordService {
             java.util.Arrays.fill(salt, (byte) 0);
             java.util.Arrays.fill(expectedHash, (byte) 0);
             java.util.Arrays.fill(actualHash, (byte) 0);
+        }
+    }
+
+    private void generateArgon2Hash(String password, byte[] salt, byte[] hash) {
+        byte[] passwordBytes = password.getBytes(StandardCharsets.UTF_8);
+        Argon2Parameters parameters = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+                .withVersion(Argon2Parameters.ARGON2_VERSION_13)
+                .withIterations(3)
+                .withMemoryAsKB(65536)
+                .withParallelism(1)
+                .withSalt(salt)
+                .build();
+
+        try {
+            Argon2BytesGenerator generator = new Argon2BytesGenerator();
+            generator.init(parameters);
+            generator.generateBytes(passwordBytes, hash);
+        }
+        finally {
+            java.util.Arrays.fill(passwordBytes, (byte) 0);
         }
     }
     

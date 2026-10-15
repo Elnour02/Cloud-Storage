@@ -101,8 +101,8 @@ public class RequestHandler {
                 String payload = new String(payloadBytes, StandardCharsets.UTF_8);
                 Object parsedPayload = JSONValue.parse(payload);
 
-                if (path.equals("/login") || path.equals("/register")) {
-                    boolean isRegistration = path.equals("/register");
+                if (path.equals("/api/auth/login") || path.equals("/api/auth/register")) {
+                    boolean isRegistration = path.equals("/api/auth/register");
 
                     if (!(parsedPayload instanceof JSONObject jsonObject)) {
                         httpResp.sendTextResponse(
