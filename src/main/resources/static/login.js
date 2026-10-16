@@ -91,7 +91,9 @@ loginForm.addEventListener("submit", async (event) => {
             })
         });
         console.log("Register response status:", response.status);
-        if (response.status === 409) {
+        if (response.ok)
+            window.location.href = "/files";
+        else if (response.status === 409) {
             const errorMessage = await response.text();
             if (errorMessage === "Username already exists") {
                 loginErrorMessage.textContent = errorMessage;
@@ -112,7 +114,9 @@ loginForm.addEventListener("submit", async (event) => {
             })
         });
         console.log("Login response status:", response.status);
-        if (!response.ok) {
+        if (response.ok)
+            window.location.href = "/files";
+        else {
             loginErrorMessage.textContent = await response.text();
             loginErrorMessage.hidden = false;
             usernameInput.setAttribute("aria-invalid", "true");

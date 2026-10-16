@@ -19,10 +19,7 @@ public class PasswordService {
             generateArgon2Hash(password, salt, hash);
 
             Base64.Encoder encoder = Base64.getEncoder().withoutPadding();
-            return "argon2id$v=19$m=65536,t=3,p=1$"
-                    + encoder.encodeToString(salt)
-                    + "$"
-                    + encoder.encodeToString(hash);
+            return "argon2id$v=19$m=65536,t=3,p=1$" + encoder.encodeToString(salt) + "$" + encoder.encodeToString(hash);
         }
         finally {
             java.util.Arrays.fill(hash, (byte) 0);
@@ -35,12 +32,9 @@ public class PasswordService {
             return false;
 
         String[] hashParts = encodedHash.split("\\$", -1);
-        if (hashParts.length != 5
-                || !"argon2id".equals(hashParts[0])
-                || !"v=19".equals(hashParts[1])
-                || !"m=65536,t=3,p=1".equals(hashParts[2])) {
+        if (hashParts.length != 5 || !"argon2id".equals(hashParts[0]) || !"v=19".equals(hashParts[1]) || !"m=65536,t=3,p=1".equals(hashParts[2]))
             return false;
-        }
+    
 
         byte[] salt;
         byte[] expectedHash;

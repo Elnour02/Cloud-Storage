@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Files</title>
+    <link rel="stylesheet" href="/static/files.css">
+</head>
+<body>
+    <header class="top-bar">
+        <button class="user-avatar" type="button" aria-label="Current user: U">
+            U
+        </button>
+    </header>
+    <main class="page-content">
+        <button class="panel-toggle" type="button" aria-label="Hide left panel" aria-controls="left-panel" aria-expanded="true">
+            <svg class="panel-toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6"></path>
+            </svg>
+        </button>
+        <aside class="left-panel" id="left-panel" aria-label="Settings panel">
+            <button class="side-panel-button all-files-button is-active" type="button" data-section="all-files" aria-pressed="true">
+                <svg class="side-panel-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"></path>
+                </svg>
+                <span>All files</span>
+            </button>
+            <button class="side-panel-button shared-with-you-button" type="button" data-section="shared-with-you" aria-pressed="false">
+                <svg class="side-panel-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="10" cy="7" r="4"></circle>
+                    <path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                <span>Shared with you</span>
+            </button>
+        </aside>
+        <section class="workspace" aria-label="Main content">
+            <div class="workspace-toolbar">
+                <button class="new-button" type="button">+ New</button>
+                <nav class="breadcrumb-bar" aria-label="File path">
+                    <ol class="breadcrumbs">
+                        <li aria-current="page">
+                            <button class="breadcrumb-link" type="button" data-section="all-files">All files</button>
+                        </li>
+                    </ol>
+                </nav>
+                <label class="workspace-search">
+                    <svg class="workspace-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7"></circle>
+                        <path d="m16 16 5 5"></path>
+                    </svg>
+                    <input type="search" aria-label="Search files" placeholder="Search">
+                </label>
+            </div>
+            <section class="file-browser" aria-label="Files and folders">
+                <div class="file-list" role="table" aria-label="Files and folders">
+                    <div class="file-list-header" role="row">
+                        <span role="columnheader">Name</span>
+                        <span role="columnheader">Last modified</span>
+                        <span role="columnheader">Size</span>
+                    </div>
+                    <div class="file-list-body" role="rowgroup">
+                        <div class="file-row" role="row">
+                            <span class="file-name" role="cell">
+                                <svg class="item-icon folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"></path>
+                                </svg>
+                                <span>Design files</span>
+                            </span>
+                            <span class="file-detail" role="cell">Oct 12, 2026</span>
+                            <span class="file-detail" role="cell">—</span>
+                        </div>
+                        <div class="file-row" role="row">
+                            <span class="file-name" role="cell">
+                                <svg class="item-icon folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"></path>
+                                </svg>
+                                <span>Project documents</span>
+                            </span>
+                            <span class="file-detail" role="cell">Oct 10, 2026</span>
+                            <span class="file-detail" role="cell">—</span>
+                        </div>
+                        <div class="file-row" role="row">
+                            <span class="file-name" role="cell">
+                                <svg class="item-icon file-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M6 3h8l5 5v13H6z"></path>
+                                    <path d="M14 3v5h5M9 13h7M9 17h7"></path>
+                                </svg>
+                                <span>Brand guidelines.pdf</span>
+                            </span>
+                            <span class="file-detail" role="cell">Oct 14, 2026</span>
+                            <span class="file-detail" role="cell">2.4 MB</span>
+                        </div>
+                        <div class="file-row" role="row">
+                            <span class="file-name" role="cell">
+                                <svg class="item-icon file-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M6 3h8l5 5v13H6z"></path>
+                                    <path d="M14 3v5h5M9 13h7M9 17h7"></path>
+                                </svg>
+                                <span>Homepage mockup.fig</span>
+                            </span>
+                            <span class="file-detail" role="cell">Oct 13, 2026</span>
+                            <span class="file-detail" role="cell">18.7 MB</span>
+                        </div>
+                        <div class="file-row" role="row">
+                            <span class="file-name" role="cell">
+                                <svg class="item-icon file-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M6 3h8l5 5v13H6z"></path>
+                                    <path d="M14 3v5h5M9 13h7M9 17h7"></path>
+                                </svg>
+                                <span>Q4 roadmap.xlsx</span>
+                            </span>
+                            <span class="file-detail" role="cell">Oct 11, 2026</span>
+                            <span class="file-detail" role="cell">864 KB</span>
+                        </div>
+                        <div class="file-row" role="row">
+                            <span class="file-name" role="cell">
+                                <svg class="item-icon file-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M6 3h8l5 5v13H6z"></path>
+                                    <path d="M14 3v5h5M9 13h7M9 17h7"></path>
+                                </svg>
+                                <span>Team photo.png</span>
+                            </span>
+                            <span class="file-detail" role="cell">Oct 8, 2026</span>
+                            <span class="file-detail" role="cell">3.1 MB</span>
+                        </div>
+                        <div class="file-row" role="row">
+                            <span class="file-name" role="cell">
+                                <svg class="item-icon file-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M6 3h8l5 5v13H6z"></path>
+                                    <path d="M14 3v5h5M9 13h7M9 17h7"></path>
+                                </svg>
+                                <span>Meeting notes.docx</span>
+                            </span>
+                            <span class="file-detail" role="cell">Oct 7, 2026</span>
+                            <span class="file-detail" role="cell">128 KB</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </section>
+    </main>
+    <script src="/static/files.js"></script>
+</body>
+</html>

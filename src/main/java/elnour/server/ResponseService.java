@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-public class HttpResponse {
+public class ResponseService {
 
     public void sendFile(OutputStream os, String resourceName, String contentType) {
         try {
@@ -28,6 +28,37 @@ public class HttpResponse {
         } 
         catch (IOException e) {
             System.err.println("Send static file error: " + e);
+        }
+    }
+
+    
+    public void sendTextResponseWithCookie(
+            OutputStream os,
+            String status,
+            String message,
+            String cookie) {
+
+        try {
+            byte[] body = message.getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8
+            );
+
+            String headers =
+                    "HTTP/1.1 " + status + "\r\n"
+                    + "Content-Type: text/plain; charset=UTF-8\r\n"
+                    + "Content-Length: " + body.length + "\r\n"
+                    + "Set-Cookie: " + cookie + "\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(headers.getBytes(
+                    java.nio.charset.StandardCharsets.US_ASCII
+            ));
+            os.write(body);
+            os.flush();
+
+        } catch (IOException e) {
+            System.err.println("Send response error: " + e);
         }
     }
 
