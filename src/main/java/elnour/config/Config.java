@@ -46,6 +46,14 @@ public class Config {
         return value;
     }
 
+    public int getPersistentCookieMaxAge() {
+        String value = env.get("PERSISTENT_COOKIE_MAX_AGE");
+        if (value == null || value.isEmpty()) 
+            throw new IllegalStateException("PERSISTENT_COOKIE_MAX_AGE environment variable is not set or empty");
+        
+        return Integer.parseInt(value);
+    }
+
     public Path getStoragePath() {
         String value = env.get("STORAGE_PATH");
         if (value == null || value.isEmpty()) 

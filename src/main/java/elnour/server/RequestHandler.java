@@ -13,14 +13,17 @@ import org.json.simple.JSONValue;
 
 import elnour.auth.AuthResult;
 import elnour.auth.AuthService;
+import elnour.config.Config;
 
 public class RequestHandler {
 
+    private final Config config;
     private final ResponseService responseServ;
     private final AuthService authServ;
     private final SessionService sessionServ;
 
-    public RequestHandler(ResponseService responseServ, AuthService authServ, SessionService sessionServ) {
+    public RequestHandler(Config config, ResponseService responseServ, AuthService authServ, SessionService sessionServ) {
+        this.config = config;
         this.responseServ = responseServ;
         this.authServ = authServ;
         this.sessionServ = sessionServ;
@@ -177,6 +180,7 @@ public class RequestHandler {
             String username = jsonObject.get("username") instanceof String value ? value : null;
             String password = jsonObject.get("password") instanceof String value ? value : null;
             String confirmPassword = jsonObject.get("confirmPassword") instanceof String value ? value : null;
+            boolean rememberMe = Boolean.TRUE.equals(jsonObject.get("rememberMe"));
 
             AuthResult authResult = authServ.authenticateUser(isRegistration, username, password, confirmPassword);
 
@@ -185,6 +189,8 @@ public class RequestHandler {
                     String sessionId = sessionServ.createSession(username);
 
                     String cookie = "SESSION_ID=" + sessionId + "; Path=/" + "; HttpOnly" + "; SameSite=Lax";
+                    if (rememberMe)
+                        cookie += "; Max-Age=" + config.getPersistentCookieMaxAge();
 
                     responseServ.sendTextResponseWithCookie(
                             os,

@@ -15,6 +15,7 @@ const authSwitchPrompt = document.getElementById("auth-switch-prompt");
 const authSwitchLink = document.getElementById("auth-switch-link");
 const loginForm = document.getElementById("login-form");
 const loginErrorMessage = document.getElementById("login-error-message");
+const rememberMeInput = document.getElementById("remember-me");
 
 function updateAuthMode() {
     const isRegisterMode = window.location.hash === "#register";
@@ -87,7 +88,8 @@ loginForm.addEventListener("submit", async (event) => {
             body: JSON.stringify({
                 username: username,
                 password: password,
-                confirmPassword: confirmPassword
+                confirmPassword: confirmPassword,
+                rememberMe: rememberMeInput.checked
             })
         });
         console.log("Register response status:", response.status);
@@ -110,7 +112,8 @@ loginForm.addEventListener("submit", async (event) => {
             },
             body: JSON.stringify({
                 username: username,
-                password: password
+                password: password,
+                rememberMe: rememberMeInput.checked
             })
         });
         console.log("Login response status:", response.status);

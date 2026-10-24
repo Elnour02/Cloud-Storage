@@ -28,7 +28,7 @@ public class Main {
 
         SessionService sessionService = new SessionService();
 
-        RequestHandler requestHandler = new RequestHandler(responseService, authService, sessionService);
+        RequestHandler requestHandler = new RequestHandler(config, responseService, authService, sessionService);
 
         Server server = new Server(config, requestHandler);
         
