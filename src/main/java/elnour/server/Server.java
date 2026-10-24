@@ -44,9 +44,8 @@ public class Server {
             requestExecutor.shutdown();
 
             try {
-                if (!requestExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
+                if (!requestExecutor.awaitTermination(10, TimeUnit.SECONDS))
                     requestExecutor.shutdownNow();
-                }
             }
             catch (InterruptedException e) {
                 requestExecutor.shutdownNow();

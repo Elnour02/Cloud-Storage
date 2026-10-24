@@ -26,9 +26,8 @@ public class AuthService {
                     return AuthResult.SUCCESS;
                 }
                 catch (SQLException e) {
-                    if ("23505".equals(e.getSQLState())) {
+                    if ("23505".equals(e.getSQLState()))
                         return AuthResult.USERNAME_ALREADY_EXISTS;
-                    }
                     else {
                         System.err.println("Registration Database Error: " + e);
                         return AuthResult.INTERNAL_ERROR;

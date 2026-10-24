@@ -20,7 +20,9 @@ public class ResponseService {
             String response =
                     "HTTP/1.1 200 OK\r\n"
                     + "Content-Type: " + contentType + "\r\n"
-                    + "Content-Length: " + data.length + "\r\n\r\n";
+                    + "Content-Length: " + data.length + "\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
 
             os.write(response.getBytes());
             os.write(data);
@@ -69,7 +71,9 @@ public class ResponseService {
             String response =
                     "HTTP/1.1 " + status + "\r\n"
                     + "Content-Type: " + contentType + "\r\n"
-                    + "Content-Length: " + data.length + "\r\n\r\n";
+                    + "Content-Length: " + data.length + "\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
 
             os.write(response.getBytes());
             os.write(data);

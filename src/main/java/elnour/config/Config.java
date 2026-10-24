@@ -16,45 +16,40 @@ public class Config {
 
     public int getPort() {
         String value = env.get("PORT");
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isEmpty()) 
             throw new IllegalStateException("PORT environment variable is not set or empty");
-        }
-
+        
         return Integer.parseInt(value);
     }
 
     public String getDatabaseUrl() {
         String value = env.get("DB_URL");
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isEmpty())
             throw new IllegalStateException("DB_URL environment variable is not set or empty");
-        }
 
         return value;
     }
 
     public String getDatabaseUser() {
         String value = env.get("DB_USER");
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isEmpty()) 
             throw new IllegalStateException("DB_USER environment variable is not set or empty");
-        }
 
         return value;
     }
 
     public String getDatabasePassword() {
         String value = env.get("DB_PASSWORD");
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isEmpty()) 
             throw new IllegalStateException("DB_PASSWORD environment variable is not set or empty");
-        }
 
         return value;
     }
 
     public Path getStoragePath() {
         String value = env.get("STORAGE_PATH");
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isEmpty()) 
             throw new IllegalStateException("STORAGE_PATH environment variable is not set or empty");
-        }
 
         return Path.of(value).toAbsolutePath().normalize();
     }

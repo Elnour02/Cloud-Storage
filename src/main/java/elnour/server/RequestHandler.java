@@ -36,14 +36,18 @@ public class RequestHandler {
             int contentLength = 0;
 
             while ((line = readHttpLine(is)) != null) {
-                if (line.isEmpty()) {
+                if (line.isEmpty())
                     break;
-                }
-
+                
                 request.add(line);
 
                 if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) 
                     contentLength = Integer.parseInt(line.substring("content-length:".length()).trim());
+            }
+
+            if (request.isEmpty()) {
+                System.err.println("Empty HTTP request");
+                return;
             }
 
             String firstLine = request.get(0);
@@ -63,9 +67,9 @@ public class RequestHandler {
             String requestMethod = parts[0];
             String path = parts[1];
 
-            for (String reqLine : request) {
+            for (String reqLine : request)
                 System.out.println(reqLine);
-            }
+            
 
             if (requestMethod.equalsIgnoreCase("GET"))
                 handleGet(os, path, request);

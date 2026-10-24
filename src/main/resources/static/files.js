@@ -10,7 +10,7 @@ if (
     modeButtons.length !== 2 ||
     !(currentBreadcrumb instanceof HTMLButtonElement)
 ) {
-    throw new Error("The left-panel toggle could not be initialized.");
+    throw new Error("The left-panel toggle could not be initialized");
 }
 
 const setPanelHidden = (isHidden) => {
@@ -38,9 +38,10 @@ modeButtons.forEach((button) => {
         });
 
         const label = button.querySelector("span");
-        if (!(label instanceof HTMLSpanElement) || !button.dataset.section) {
-            throw new Error("The selected section has no valid label or identifier.");
-        }
+
+        if (!(label instanceof HTMLSpanElement) || !button.dataset.section)
+            throw new Error("The selected section has no valid label or identifier");
+
         currentBreadcrumb.textContent = label.textContent;
         currentBreadcrumb.dataset.section = button.dataset.section;
     });
@@ -50,8 +51,9 @@ currentBreadcrumb.addEventListener("click", () => {
     const targetButton = Array.from(modeButtons).find(
         (button) => button.dataset.section === currentBreadcrumb.dataset.section
     );
-    if (!(targetButton instanceof HTMLButtonElement)) {
-        throw new Error("The displayed directory does not match a section.");
-    }
+
+    if (!(targetButton instanceof HTMLButtonElement))
+        throw new Error("The displayed directory does not match a section");
+    
     targetButton.click();
 });

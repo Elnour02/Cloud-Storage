@@ -46,7 +46,9 @@ public class SessionService {
 
     public synchronized void invalidateSession(String sessionId) {
         String username = sessions.remove(sessionId);
-        users.remove(username);
+
+        if (username != null)
+            users.remove(username, sessionId);
     }
     
 }
