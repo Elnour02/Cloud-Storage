@@ -4,6 +4,8 @@ import elnour.auth.AuthService;
 import elnour.auth.PasswordService;
 import elnour.config.Config;
 import elnour.database.Database;
+import elnour.file.FileRepository;
+import elnour.file.FileService;
 import elnour.server.ResponseService;
 import elnour.server.RequestHandler;
 import elnour.server.Server;
@@ -20,6 +22,10 @@ public class Main {
 
         UserRepository userRepository = new UserRepository(database);
 
+        FileRepository fileRepository = new FileRepository(database);
+        
+        FileService fileService = new FileService(fileRepository, userRepository);
+
         PasswordService passwordService = new PasswordService();
 
         AuthService authService = new AuthService(passwordService, userRepository);
@@ -28,7 +34,7 @@ public class Main {
 
         SessionService sessionService = new SessionService();
 
-        RequestHandler requestHandler = new RequestHandler(config, responseService, authService, sessionService);
+        RequestHandler requestHandler = new RequestHandler(config, responseService, authService, sessionService, fileService);
 
         Server server = new Server(config, requestHandler);
         

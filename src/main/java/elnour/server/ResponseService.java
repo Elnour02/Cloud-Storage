@@ -3,6 +3,7 @@ package elnour.server;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 public class ResponseService {
 
@@ -24,7 +25,7 @@ public class ResponseService {
                     + "Connection: close\r\n"
                     + "\r\n";
 
-            os.write(response.getBytes());
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
             os.write(data);
             os.flush();
         } 
@@ -32,50 +33,42 @@ public class ResponseService {
             System.err.println("Send static file error: " + e);
         }
     }
-
     
-    public void sendTextResponseWithCookie(
-            OutputStream os,
-            String status,
-            String message,
-            String cookie) {
+    public void sendTextResponseWithCookie(OutputStream os, String status, String message, String cookie, String contentType) {
 
         try {
-            byte[] body = message.getBytes(
-                    java.nio.charset.StandardCharsets.UTF_8
-            );
+            byte[] body = message.getBytes(StandardCharsets.UTF_8);
 
             String headers =
                     "HTTP/1.1 " + status + "\r\n"
-                    + "Content-Type: text/plain; charset=UTF-8\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
                     + "Content-Length: " + body.length + "\r\n"
                     + "Set-Cookie: " + cookie + "\r\n"
                     + "Connection: close\r\n"
                     + "\r\n";
 
-            os.write(headers.getBytes(
-                    java.nio.charset.StandardCharsets.US_ASCII
-            ));
+            os.write(headers.getBytes(StandardCharsets.US_ASCII));
             os.write(body);
             os.flush();
 
-        } catch (IOException e) {
+        } 
+        catch (IOException e) {
             System.err.println("Send response error: " + e);
         }
     }
 
     public void sendTextResponse(OutputStream os, String status, String message, String contentType) {
         try {
-            byte[] data = message.getBytes();
+            byte[] data = message.getBytes(StandardCharsets.UTF_8);
 
             String response =
                     "HTTP/1.1 " + status + "\r\n"
-                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Type: " + contentType + "; charset=UTF-8\r\n"
                     + "Content-Length: " + data.length + "\r\n"
                     + "Connection: close\r\n"
                     + "\r\n";
 
-            os.write(response.getBytes());
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
             os.write(data);
             os.flush();
         } 

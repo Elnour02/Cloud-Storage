@@ -258,9 +258,21 @@ body {
 }
 
 .file-list-body {
+    display: flex;
+    flex-direction: column;
     min-height: 0;
     flex: 1;
     overflow-y: auto;
+}
+
+.file-list-message {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    margin: 24px;
+    color: #aaa;
+    text-align: center;
+    font-size: 18px;
 }
 
 .file-row {

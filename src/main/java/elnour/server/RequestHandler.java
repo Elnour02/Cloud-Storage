@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Map;
 
 import org.json.simple.JSONObject;
 import org.json.simple.JSONValue;
@@ -14,6 +15,7 @@ import org.json.simple.JSONValue;
 import elnour.auth.AuthResult;
 import elnour.auth.AuthService;
 import elnour.config.Config;
+import elnour.file.FileService;
 
 public class RequestHandler {
 
@@ -21,12 +23,14 @@ public class RequestHandler {
     private final ResponseService responseServ;
     private final AuthService authServ;
     private final SessionService sessionServ;
+    private final FileService fileServ;
 
-    public RequestHandler(Config config, ResponseService responseServ, AuthService authServ, SessionService sessionServ) {
+    public RequestHandler(Config config, ResponseService responseServ, AuthService authServ, SessionService sessionServ, FileService fileServ) {
         this.config = config;
         this.responseServ = responseServ;
         this.authServ = authServ;
         this.sessionServ = sessionServ;
+        this.fileServ = fileServ;
     }
 
     public void handleRequest(Socket socket) {
@@ -104,10 +108,9 @@ public class RequestHandler {
 
     private String getCookieValue(ArrayList<String> request) {
         for (String line : request) {
-            if (line == null) {
+            if (line == null) 
                 continue;
-            }
-
+            
             if (line.regionMatches(true, 0, "Cookie:", 0, 7)) {
 
                 String cookies = line.substring(7).trim();
@@ -125,15 +128,29 @@ public class RequestHandler {
     }
 
     private void handleGet(OutputStream os, String path, ArrayList<String> request) {
+        String sessionId = getCookieValue(request);
+        String username = sessionServ.getUsername(sessionId);
+
         if (path.equals("/") || path.equals("/files")) {
-            String sessionId = getCookieValue(request);
-
-            String username = sessionServ.getUsername(sessionId);
-
             if (username != null) 
                 responseServ.sendFile(os, "templates/files.html", "text/html");
             else
                 responseServ.sendFile(os, "templates/login.html", "text/html");
+        }
+
+        else if (path.equals("/api/files")) {
+            if (username == null) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+            try {
+                ArrayList<Map<String, Object>> files = fileServ.getUserRootContents(username);
+                responseServ.sendTextResponse(os, "200 OK", JSONValue.toJSONString(files), "application/json");
+            }
+            catch (java.sql.SQLException e) {
+                System.err.println("Load user files error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load files", "text/plain");
+            }
         }
 
         else if (path.equals("/static/login.css"))
@@ -193,12 +210,12 @@ public class RequestHandler {
                         cookie += "; Max-Age=" + config.getPersistentCookieMaxAge();
 
                     responseServ.sendTextResponseWithCookie(
-                            os,
-                            isRegistration ? "201 Created" : "200 OK",
-                            isRegistration ? "Created" : "Received",
-                            cookie
+                            os, 
+                            isRegistration ? "201 Created" : "200 OK", 
+                            isRegistration ? "Created" : "Received", 
+                            cookie, 
+                            "text/plain"
                     );
-
                     break;
 
                 case INVALID_INPUT:

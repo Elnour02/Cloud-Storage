@@ -2,6 +2,10 @@ DROP TABLE IF EXISTS permissions;
 DROP TABLE IF EXISTS files;
 DROP TABLE IF EXISTS users;
 
+----------------------------------------------------------------------------------------------------------------
+-- TABLES
+----------------------------------------------------------------------------------------------------------------
+
 CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
     username VARCHAR(255) NOT NULL UNIQUE,
@@ -55,3 +59,22 @@ CREATE TABLE permissions (
     CONSTRAINT unique_file_user_permission
         UNIQUE (file_id, user_id)
 );
+
+----------------------------------------------------------------------------------------------------------------
+-- TRIGGERS
+----------------------------------------------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION create_user_root_folder()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO files (name, parent_id, owner_id, is_directory)
+    VALUES (NEW.username, NULL, NEW.id, TRUE);
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_create_user_root_folder
+AFTER INSERT ON users
+FOR EACH ROW
+EXECUTE FUNCTION create_user_root_folder();
