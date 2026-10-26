@@ -4,20 +4,20 @@ import java.time.OffsetDateTime;
 
 public class Session {
 
-    private final String sessionId;
+    private final String sessionIdHash;
     private final Long userId;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime expiresAt;
 
-    public Session(String sessionId, Long userId, OffsetDateTime createdAt, OffsetDateTime expiresAt) {
-        this.sessionId = sessionId;
+    public Session(String sessionIdHash, Long userId, OffsetDateTime createdAt, OffsetDateTime expiresAt) {
+        this.sessionIdHash = sessionIdHash;
         this.userId = userId;
         this.createdAt = createdAt;
         this.expiresAt = expiresAt;
     }
 
-    public String getSessionId() {
-        return sessionId;
+    public String getSessionIdHash() {
+        return sessionIdHash;
     }
 
     public Long getUserId() {

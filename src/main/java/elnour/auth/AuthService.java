@@ -7,11 +7,11 @@ import elnour.user.User;
 
 public class AuthService {
 
-    private final PasswordService passwordServ;
+    private final HashService hashServ;
     private final UserRepository userRepo;
 
-    public AuthService(PasswordService passwordServ, UserRepository userRepository) {
-        this.passwordServ = passwordServ;
+    public AuthService(HashService hashService, UserRepository userRepository) {
+        this.hashServ = hashService;
         this.userRepo = userRepository;
     }
 
@@ -20,7 +20,7 @@ public class AuthService {
 
         if (validCredentials) {
             if (isRegistration) {
-                String passwordHash = passwordServ.hashPassword(password);
+                String passwordHash = hashServ.hashPassword(password);
                 try {
                     userRepo.insertUser(username, passwordHash);
                     return AuthResult.SUCCESS;
@@ -37,7 +37,7 @@ public class AuthService {
             else {
                 try {
                     User user = userRepo.getUserByUsername(username);
-                    if (user != null && passwordServ.verifyPassword(password, user.getPasswordHash()))
+                    if (user != null && hashServ.verifyPassword(password, user.getPasswordHash()))
                         return AuthResult.SUCCESS;
                     else
                         return AuthResult.INVALID_CREDENTIALS;

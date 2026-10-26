@@ -6,7 +6,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import elnour.auth.AuthService;
-import elnour.auth.PasswordService;
+import elnour.auth.HashService;
 import elnour.config.Config;
 import elnour.database.Database;
 import elnour.file.FileRepository;
@@ -32,15 +32,15 @@ public class Main {
         
         FileService fileService = new FileService(fileRepository, userRepository);
 
-        PasswordService passwordService = new PasswordService();
+        HashService hashService = new HashService();
 
-        AuthService authService = new AuthService(passwordService, userRepository);
+        AuthService authService = new AuthService(hashService, userRepository);
 
         ResponseService responseService = new ResponseService();
 
         SessionRepository sessionRepository = new SessionRepository(database);
 
-        SessionService sessionService = new SessionService(sessionRepository, userRepository, config);
+        SessionService sessionService = new SessionService(sessionRepository, userRepository, config, hashService);
 
         RequestHandler requestHandler = new RequestHandler(config, responseService, authService, sessionService, fileService);
 

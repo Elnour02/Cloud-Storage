@@ -62,7 +62,7 @@ CREATE TABLE permissions (
 );
 
 CREATE TABLE sessions (
-    session_id VARCHAR(255) PRIMARY KEY,
+    session_id_hash VARCHAR(255) PRIMARY KEY,
     user_id BIGINT NOT NULL UNIQUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at TIMESTAMPTZ NOT NULL,

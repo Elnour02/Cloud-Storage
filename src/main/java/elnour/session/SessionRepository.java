@@ -17,17 +17,17 @@ public class SessionRepository {
 
     public void saveSession(Session session) throws SQLException {
         String sql = """
-                INSERT INTO sessions (session_id, user_id, created_at, expires_at)
+                INSERT INTO sessions (session_id_hash, user_id, created_at, expires_at)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT (user_id) DO UPDATE
-                SET session_id = EXCLUDED.session_id,
+                SET session_id_hash = EXCLUDED.session_id_hash,
                     created_at = EXCLUDED.created_at,
                     expires_at = EXCLUDED.expires_at
                 """;
 
         try (Connection connection = database.getConnection();
             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, session.getSessionId());
+            statement.setString(1, session.getSessionIdHash());
             statement.setLong(2, session.getUserId());
             statement.setObject(3, session.getCreatedAt());
             statement.setObject(4, session.getExpiresAt());
@@ -35,17 +35,17 @@ public class SessionRepository {
         }
     }
 
-    public String getUsernameBySessionId(String sessionId) throws SQLException {
+    public String getUsernameBySessionIdHash(String sessionIdHash) throws SQLException {
         String sql = """
                 SELECT users.username
                 FROM sessions
                 JOIN users ON users.id = sessions.user_id
-                WHERE sessions.session_id = ?
+                WHERE sessions.session_id_hash = ?
                 """;
 
         try (Connection connection = database.getConnection();
             PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, sessionId);
+            statement.setString(1, sessionIdHash);
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (resultSet.next())
@@ -54,16 +54,6 @@ public class SessionRepository {
         }
 
         return null;
-    }
-
-    public void deleteSession(String sessionId) throws SQLException {
-        String sql = "DELETE FROM sessions WHERE session_id = ?";
-
-        try (Connection connection = database.getConnection();
-            PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, sessionId);
-            statement.executeUpdate();
-        }
     }
 
     public int deleteExpiredSessions() throws SQLException {
