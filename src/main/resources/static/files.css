@@ -139,6 +139,10 @@ body {
     cursor: pointer;
 }
 
+.new-menu-container {
+    position: relative;
+}
+
 .new-button:hover {
     background-color: #25a4e4;
 }
@@ -146,6 +150,142 @@ body {
 .new-button:focus-visible {
     outline: 2px solid #fff;
     outline-offset: 2px;
+}
+
+.new-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 2;
+    box-sizing: border-box;
+    display: flex;
+    width: 190px;
+    flex-direction: column;
+    padding: 6px;
+    background-color: #151515;
+    border: 1px solid #2355c9;
+    border-radius: 8px;
+    box-shadow: 0 0 16px rgba(0, 0, 0, 0.75);
+}
+
+.new-menu[hidden] {
+    display: none;
+}
+
+.new-menu-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 0 10px;
+    color: #fff;
+    font: inherit;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.new-menu-icon {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+}
+
+.new-menu-option:hover,
+.new-menu-option:focus-visible {
+    background-color: #242424;
+}
+
+.new-menu-option:focus-visible {
+    outline: 2px solid #048acd;
+    outline-offset: -2px;
+}
+
+.create-folder-dialog {
+    box-sizing: border-box;
+    width: min(420px, calc(100% - 32px));
+    padding: 24px;
+    color: #fff;
+    background-color: #151515;
+    border: 1px solid #2355c9;
+    border-radius: 12px;
+    box-shadow: 0 0 24px rgba(0, 0, 0, 0.75);
+}
+
+.create-folder-dialog::backdrop {
+    background-color: rgba(0, 0, 0, 0.65);
+}
+
+.create-folder-dialog h2 {
+    margin: 0 0 24px;
+    font-size: 20px;
+}
+
+.folder-name-label {
+    display: block;
+    margin-bottom: 8px;
+    color: #ccc;
+    font-size: 14px;
+}
+
+.folder-name-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 12px;
+    color: #fff;
+    font: inherit;
+    background-color: #1a1a1a;
+    border: 1px solid #555;
+    border-radius: 6px;
+}
+
+.folder-name-input:focus {
+    outline: 2px solid #048acd;
+    outline-offset: 1px;
+}
+
+.create-folder-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 24px;
+}
+
+.dialog-cancel-button,
+.dialog-create-button {
+    min-height: 36px;
+    padding: 0 14px;
+    color: #fff;
+    font: inherit;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.dialog-cancel-button {
+    background-color: #333;
+}
+
+.dialog-create-button {
+    color: #000;
+    font-weight: 600;
+    background-color: #048acd;
+}
+
+.dialog-cancel-button:hover {
+    background-color: #444;
+}
+
+.dialog-create-button:hover {
+    background-color: #25a4e4;
 }
 
 .workspace-search {

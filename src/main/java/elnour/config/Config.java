@@ -54,6 +54,14 @@ public class Config {
         return Integer.parseInt(value);
     }
 
+    public int getSessionCookieMaxAge() {
+        String value = env.get("SESSION_COOKIE_MAX_AGE");
+        if (value == null || value.isEmpty()) 
+            throw new IllegalStateException("SESSION_COOKIE_MAX_AGE environment variable is not set or empty");
+        
+        return Integer.parseInt(value);
+    }
+
     public Path getStoragePath() {
         String value = env.get("STORAGE_PATH");
         if (value == null || value.isEmpty()) 

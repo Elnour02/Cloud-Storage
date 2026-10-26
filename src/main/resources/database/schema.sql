@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS permissions;
 DROP TABLE IF EXISTS files;
 DROP TABLE IF EXISTS users;
@@ -60,6 +61,18 @@ CREATE TABLE permissions (
         UNIQUE (file_id, user_id)
 );
 
+CREATE TABLE sessions (
+    session_id VARCHAR(255) PRIMARY KEY,
+    user_id BIGINT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ NOT NULL,
+
+    CONSTRAINT fk_sessions_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+);
+
 ----------------------------------------------------------------------------------------------------------------
 -- TRIGGERS
 ----------------------------------------------------------------------------------------------------------------
@@ -78,3 +91,14 @@ CREATE TRIGGER trg_create_user_root_folder
 AFTER INSERT ON users
 FOR EACH ROW
 EXECUTE FUNCTION create_user_root_folder();
+
+----------------------------------------------------------------------------------------------------------------
+-- INDEXES
+----------------------------------------------------------------------------------------------------------------
+
+CREATE INDEX idx_sessions_expires_at ON sessions (expires_at);
+
+CREATE INDEX idx_files_root_owner ON files (owner_id)
+    WHERE parent_id IS NULL AND is_directory = TRUE;
+
+CREATE INDEX idx_files_parent_owner_listing ON files (parent_id, owner_id, is_directory DESC, name);

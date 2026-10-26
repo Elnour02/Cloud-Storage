@@ -1,19 +1,62 @@
 const pageContent = document.querySelector(".page-content");
 const panelToggle = document.querySelector(".panel-toggle");
+const userAvatar = document.querySelector(".user-avatar");
+const newButton = document.querySelector(".new-button");
+const newMenu = document.querySelector(".new-menu");
+const newFolderButton = document.querySelector(".new-folder-option");
+const createFolderDialog = document.querySelector(".create-folder-dialog");
+const folderNameInput = document.querySelector(".folder-name-input");
 const modeButtons = document.querySelectorAll(".side-panel-button");
 const currentBreadcrumb = document.querySelector(".breadcrumbs [aria-current='page'] .breadcrumb-link");
+const fileBrowser = document.querySelector(".file-browser");
 const fileListBody = document.querySelector(".file-list-body");
 const narrowViewport = window.matchMedia("(max-width: 800px)");
 
 if (
     !(pageContent instanceof HTMLElement) ||
     !(panelToggle instanceof HTMLButtonElement) ||
+    !(userAvatar instanceof HTMLButtonElement) ||
+    !(newButton instanceof HTMLButtonElement) ||
+    !(newMenu instanceof HTMLElement) ||
+    !(newFolderButton instanceof HTMLButtonElement) ||
+    !(createFolderDialog instanceof HTMLDialogElement) ||
+    !(folderNameInput instanceof HTMLInputElement) ||
     modeButtons.length !== 2 ||
     !(currentBreadcrumb instanceof HTMLButtonElement) ||
+    !(fileBrowser instanceof HTMLElement) ||
     !(fileListBody instanceof HTMLElement)
 ) {
     throw new Error("The left-panel toggle could not be initialized");
 }
+
+let currentSection = "all-files";
+
+function setNewMenuOpen(isOpen) {
+    newMenu.hidden = !isOpen;
+    newButton.setAttribute("aria-expanded", String(isOpen));
+}
+
+newButton.addEventListener("click", () => {
+    setNewMenuOpen(newMenu.hidden);
+});
+
+newFolderButton.addEventListener("click", () => {
+    setNewMenuOpen(false);
+    createFolderDialog.showModal();
+    folderNameInput.focus();
+});
+
+document.addEventListener("click", (event) => {
+    if (event.target instanceof Node && !newButton.parentElement?.contains(event.target))
+        setNewMenuOpen(false);
+});
+
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !newMenu.hidden) {
+        setNewMenuOpen(false);
+        newButton.focus();
+    }
+});
 
 const setPanelHidden = (isHidden) => {
     pageContent.classList.toggle("panel-hidden", isHidden);
@@ -44,8 +87,15 @@ modeButtons.forEach((button) => {
         if (!(label instanceof HTMLSpanElement) || !button.dataset.section)
             throw new Error("The selected section has no valid label or identifier");
 
+        currentSection = button.dataset.section;
         currentBreadcrumb.textContent = label.textContent;
         currentBreadcrumb.dataset.section = button.dataset.section;
+        fileBrowser.classList.toggle("shared-files-view", currentSection === "shared-with-you");
+
+        if (currentSection === "all-files")
+            loadFiles();
+        else if (currentSection === "shared-with-you")
+            showFileListMessage("Content shared with you will be shown here");
     });
 });
 
@@ -59,6 +109,30 @@ currentBreadcrumb.addEventListener("click", () => {
     
     targetButton.click();
 });
+
+async function loadCurrentUser() {
+    try {
+        const response = await fetch("/api/user/me/username");
+        if (response.status === 401) {
+            window.location.href = "/";
+            return;
+        }
+        if (!response.ok)
+            throw new Error(`User request failed with status ${response.status}`);
+
+        const user = await response.json();
+        if (typeof user.username !== "string" || user.username.length === 0)
+            throw new Error("The user response did not contain a valid username");
+
+        const initial = Array.from(user.username)[0].toLocaleUpperCase();
+        userAvatar.textContent = initial;
+        userAvatar.setAttribute("aria-label", `Current user: ${user.username}`);
+        userAvatar.title = user.username;
+    }
+    catch (error) {
+        console.error("Unable to load current user:", error);
+    }
+}
 
 function formatFileSize(size, isDirectory) {
     if (isDirectory)
@@ -114,6 +188,14 @@ function createFileRow(file) {
     return row;
 }
 
+function showFileListMessage(message) {
+    const messageElement = document.createElement("p");
+    messageElement.className = "file-list-message";
+    messageElement.setAttribute("role", "status");
+    messageElement.textContent = message;
+    fileListBody.replaceChildren(messageElement);
+}
+
 async function loadFiles() {
     try {
         const response = await fetch("/api/files");
@@ -140,25 +222,26 @@ async function loadFiles() {
             return createFileRow(file);
         });
 
+        if (currentSection !== "all-files")
+            return;
+
         fileListBody.replaceChildren();
 
         if (rows.length === 0) {
-            const emptyMessage = document.createElement("p");
-            emptyMessage.className = "file-list-message";
-            emptyMessage.textContent = "There are no files here, create new folder or upload content";
-            fileListBody.append(emptyMessage);
+            showFileListMessage("There are no files here, create new folder or upload content");
             return;
         }
 
         fileListBody.append(...rows);
     }
     catch (error) {
+        if (currentSection !== "all-files")
+            return;
+
         console.error("Unable to load user files:", error);
-        const errorMessage = document.createElement("p");
-        errorMessage.className = "file-list-message";
-        errorMessage.textContent = "Unable to load files please try again later";
-        fileListBody.replaceChildren(errorMessage);
+        showFileListMessage("Unable to load files please try again later");
     }
 }
 
+loadCurrentUser();
 loadFiles();

@@ -16,6 +16,7 @@ import elnour.auth.AuthResult;
 import elnour.auth.AuthService;
 import elnour.config.Config;
 import elnour.file.FileService;
+import elnour.session.SessionService;
 
 public class RequestHandler {
 
@@ -127,15 +128,35 @@ public class RequestHandler {
         return null;
     }
 
-    private void handleGet(OutputStream os, String path, ArrayList<String> request) {
+    @SuppressWarnings("unchecked")
+	private void handleGet(OutputStream os, String path, ArrayList<String> request) {
         String sessionId = getCookieValue(request);
-        String username = sessionServ.getUsername(sessionId);
+        String username;
+        try {
+            username = sessionServ.getUsername(sessionId);
+        }
+        catch (java.sql.SQLException e) {
+            System.err.println("Load session error: " + e);
+            responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load session", "text/plain");
+            return;
+        }
 
         if (path.equals("/") || path.equals("/files")) {
             if (username != null) 
                 responseServ.sendFile(os, "templates/files.html", "text/html");
             else
                 responseServ.sendFile(os, "templates/login.html", "text/html");
+        }
+
+        else if (path.equals("/api/user/me/username")) {
+            if (username == null) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            JSONObject user = new JSONObject();
+            user.put("username", username);
+            responseServ.sendTextResponse(os, "200 OK", user.toJSONString(), "application/json");
         }
 
         else if (path.equals("/api/files")) {
@@ -203,7 +224,15 @@ public class RequestHandler {
 
             switch (authResult) {
                 case SUCCESS:
-                    String sessionId = sessionServ.createSession(username);
+                    String sessionId;
+                    try {
+                        sessionId = sessionServ.createSession(username, rememberMe);
+                    }
+                    catch (java.sql.SQLException e) {
+                        System.err.println("Create session error: " + e);
+                        responseServ.sendTextResponse(os, "500 Internal Server Error", "Internal server error", "text/plain");
+                        break;
+                    }
 
                     String cookie = "SESSION_ID=" + sessionId + "; Path=/" + "; HttpOnly" + "; SameSite=Lax";
                     if (rememberMe)
@@ -240,6 +269,7 @@ public class RequestHandler {
                     break;
             }
         }
+        
         else
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
     }

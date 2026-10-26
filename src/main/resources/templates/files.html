@@ -8,9 +8,7 @@
 </head>
 <body>
     <header class="top-bar">
-        <button class="user-avatar" type="button" aria-label="Current user: U">
-            U
-        </button>
+        <button class="user-avatar" type="button" aria-label="Current user: U" title="Current user"></button>
     </header>
     <main class="page-content">
         <button class="panel-toggle" type="button" aria-label="Hide left panel" aria-controls="left-panel" aria-expanded="true">
@@ -36,7 +34,23 @@
         </aside>
         <section class="workspace" aria-label="Main content">
             <div class="workspace-toolbar">
-                <button class="new-button" type="button">+ New</button>
+                <div class="new-menu-container">
+                    <button class="new-button" type="button" aria-controls="new-menu" aria-expanded="false">+ New</button>
+                    <div class="new-menu" id="new-menu" aria-label="Create or upload" hidden>
+                        <button class="new-menu-option new-folder-option" type="button">
+                            <svg class="new-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M12 5v14M5 12h14"></path>
+                            </svg>
+                            <span>Create new folder</span>
+                        </button>
+                        <button class="new-menu-option" type="button">
+                            <svg class="new-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"></path>
+                            </svg>
+                            <span>Upload content</span>
+                        </button>
+                    </div>
+                </div>
                 <nav class="breadcrumb-bar" aria-label="File path">
                     <ol class="breadcrumbs">
                         <li aria-current="page">
@@ -66,6 +80,17 @@
             </section>
         </section>
     </main>
+    <dialog class="create-folder-dialog" aria-labelledby="create-folder-title">
+        <form method="dialog">
+            <h2 id="create-folder-title">Create new folder</h2>
+            <label class="folder-name-label" for="folder-name">Folder name</label>
+            <input class="folder-name-input" id="folder-name" name="folder-name" type="text" placeholder="Enter folder name">
+            <div class="create-folder-actions">
+                <button class="dialog-cancel-button" type="submit" value="cancel">Cancel</button>
+                <button class="dialog-create-button" type="button">Create</button>
+            </div>
+        </form>
+    </dialog>
     <script src="/static/files.js"></script>
 </body>
 </html>

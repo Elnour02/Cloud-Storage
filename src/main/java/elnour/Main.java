@@ -9,7 +9,8 @@ import elnour.file.FileService;
 import elnour.server.ResponseService;
 import elnour.server.RequestHandler;
 import elnour.server.Server;
-import elnour.server.SessionService;
+import elnour.session.SessionRepository;
+import elnour.session.SessionService;
 import elnour.user.UserRepository;
 
 public class Main {
@@ -32,7 +33,9 @@ public class Main {
 
         ResponseService responseService = new ResponseService();
 
-        SessionService sessionService = new SessionService();
+        SessionRepository sessionRepository = new SessionRepository(database);
+
+        SessionService sessionService = new SessionService(sessionRepository, userRepository, config);
 
         RequestHandler requestHandler = new RequestHandler(config, responseService, authService, sessionService, fileService);
 
