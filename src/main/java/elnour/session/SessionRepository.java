@@ -26,7 +26,7 @@ public class SessionRepository {
                 """;
 
         try (Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
+            PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, session.getSessionId());
             statement.setLong(2, session.getUserId());
             statement.setObject(3, session.getCreatedAt());
@@ -44,7 +44,7 @@ public class SessionRepository {
                 """;
 
         try (Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
+            PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, sessionId);
 
             try (ResultSet resultSet = statement.executeQuery()) {
@@ -60,9 +60,19 @@ public class SessionRepository {
         String sql = "DELETE FROM sessions WHERE session_id = ?";
 
         try (Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
+            PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, sessionId);
             statement.executeUpdate();
         }
     }
+
+    public int deleteExpiredSessions() throws SQLException {
+        String sql = "DELETE FROM sessions WHERE expires_at <= CURRENT_TIMESTAMP";
+
+        try (Connection connection = database.getConnection();
+            PreparedStatement statement = connection.prepareStatement(sql)) {
+            return statement.executeUpdate();
+        }
+    }
+
 }

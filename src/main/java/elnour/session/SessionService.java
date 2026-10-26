@@ -22,6 +22,13 @@ public class SessionService {
         secureRand = new SecureRandom();
     }
 
+     public String getUsername(String sessionId) throws SQLException {
+        if (sessionId == null)
+            return null;
+
+        return sessionRepo.getUsernameBySessionId(sessionId);
+    }
+
     public String createSession(String username, boolean persistent) throws SQLException {
         Long userId = userRepo.getUserIdByUsername(username);
 
@@ -37,15 +44,13 @@ public class SessionService {
         return sessionId;
     }
 
-    public String getUsername(String sessionId) throws SQLException {
-        if (sessionId == null)
-            return null;
-
-        return sessionRepo.getUsernameBySessionId(sessionId);
-    }
-
     public void invalidateSession(String sessionId) throws SQLException {
         if (sessionId != null)
             sessionRepo.deleteSession(sessionId);
     }
+
+    public int deleteExpiredSessions() throws SQLException {
+        return sessionRepo.deleteExpiredSessions();
+    }
+
 }

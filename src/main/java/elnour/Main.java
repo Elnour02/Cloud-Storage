@@ -1,5 +1,10 @@
 package elnour;
 
+import java.sql.SQLException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
 import elnour.auth.AuthService;
 import elnour.auth.PasswordService;
 import elnour.config.Config;
@@ -40,8 +45,25 @@ public class Main {
         RequestHandler requestHandler = new RequestHandler(config, responseService, authService, sessionService, fileService);
 
         Server server = new Server(config, requestHandler);
-        
-        server.start();
+
+        ScheduledExecutorService sessionCleanupExecutor = Executors.newSingleThreadScheduledExecutor();
+        sessionCleanupExecutor.scheduleWithFixedDelay(() -> {
+            try {
+                int deletedSessions = sessionService.deleteExpiredSessions();
+                System.out.println("Expired session cleanup complete; deleted " + deletedSessions + " session(s)");
+            }
+            catch (SQLException e) {
+                System.err.println("Expired session cleanup error: " + e);
+            }
+        }, 0, 1, TimeUnit.DAYS);
+
+        try {
+            server.start();
+        }
+        finally {
+            sessionCleanupExecutor.shutdownNow();
+            database.close();
+        }
     }
 
 }
