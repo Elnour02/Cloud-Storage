@@ -342,6 +342,12 @@ body {
     list-style: none;
 }
 
+.breadcrumbs li + li::before {
+    content: "/";
+    margin: 0 8px;
+    color: #aaa;
+}
+
 .breadcrumb-link {
     padding: 8px 0;
     color: inherit;
@@ -422,6 +428,10 @@ body {
 
 .file-row + .file-row {
     border-top: 1px solid #303030;
+}
+
+.file-row:last-child {
+    border-bottom: 1px solid #303030;
 }
 
 .file-row:hover {

@@ -10,7 +10,7 @@ DROP TABLE IF EXISTS users;
 CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
     username VARCHAR(255) NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
     storage_used BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -38,7 +38,10 @@ CREATE TABLE files (
         ON DELETE CASCADE,
 
     CONSTRAINT check_file_size
-        CHECK (size >= 0)
+        CHECK (size >= 0),
+
+    CONSTRAINT check_root_is_directory
+        CHECK (parent_id IS NOT NULL OR is_directory = TRUE)
 );
 
 CREATE TABLE permissions (
@@ -98,7 +101,15 @@ EXECUTE FUNCTION create_user_root_folder();
 
 CREATE INDEX idx_sessions_expires_at ON sessions (expires_at);
 
-CREATE INDEX idx_files_root_owner ON files (owner_id)
+CREATE UNIQUE INDEX unique_root_directory_per_owner ON files (owner_id)
     WHERE parent_id IS NULL AND is_directory = TRUE;
 
 CREATE INDEX idx_files_parent_owner_listing ON files (parent_id, owner_id, is_directory DESC, name);
+
+CREATE UNIQUE INDEX unique_directory_name_per_parent
+    ON files (parent_id, name)
+    WHERE parent_id IS NOT NULL AND is_directory = TRUE;
+
+CREATE UNIQUE INDEX unique_file_name_per_parent
+    ON files (parent_id, name)
+    WHERE parent_id IS NOT NULL AND is_directory = FALSE;

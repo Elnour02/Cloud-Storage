@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import org.json.simple.JSONObject;
@@ -78,7 +79,6 @@ public class RequestHandler {
             for (String reqLine : request)
                 System.out.println(reqLine);
             
-
             if (requestMethod.equalsIgnoreCase("GET"))
                 handleGet(os, path, request);
             else if (requestMethod.equalsIgnoreCase("POST"))
@@ -128,6 +128,29 @@ public class RequestHandler {
         return null;
     }
 
+    private List<Long> parseFolderIds(String path) {
+        String prefix = "/api/files";
+        if (path.equals(prefix) || path.equals(prefix + "/"))
+            return List.of();
+        if (!path.startsWith(prefix + "/"))
+            return null;
+
+        String[] encodedIds = path.substring(prefix.length() + 1).split("/", -1);
+        List<Long> folderIds = new ArrayList<>(encodedIds.length);
+        for (String encodedId : encodedIds) {
+            try {
+                long folderId = Long.parseLong(encodedId);
+                if (folderId <= 0)
+                    return null;
+                folderIds.add(folderId);
+            }
+            catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return folderIds;
+    }
+
     @SuppressWarnings("unchecked")
 	private void handleGet(OutputStream os, String path, ArrayList<String> request) {
         String sessionId = getCookieValue(request);
@@ -141,7 +164,7 @@ public class RequestHandler {
             return;
         }
 
-        if (path.equals("/") || path.equals("/files")) {
+        if (path.equals("/") || path.equals("/files") || path.startsWith("/files/")) {
             if (username != null) 
                 responseServ.sendFile(os, "templates/files.html", "text/html");
             else
@@ -159,13 +182,23 @@ public class RequestHandler {
             responseServ.sendTextResponse(os, "200 OK", user.toJSONString(), "application/json");
         }
 
-        else if (path.equals("/api/files")) {
+        else if (path.equals("/api/files") || path.startsWith("/api/files/")) {
             if (username == null) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
                 return;
             }
+
             try {
-                ArrayList<Map<String, Object>> files = fileServ.getUserRootContents(username);
+                List<Long> folderPath = parseFolderIds(path);
+                if (folderPath == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                    return;
+                }
+                ArrayList<Map<String, Object>> files = fileServ.getFolderContents(username, folderPath);
+                if (files == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                    return;
+                }
                 responseServ.sendTextResponse(os, "200 OK", JSONValue.toJSONString(files), "application/json");
             }
             catch (java.sql.SQLException e) {

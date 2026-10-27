@@ -7,7 +7,7 @@ const newFolderButton = document.querySelector(".new-folder-option");
 const createFolderDialog = document.querySelector(".create-folder-dialog");
 const folderNameInput = document.querySelector(".folder-name-input");
 const modeButtons = document.querySelectorAll(".side-panel-button");
-const currentBreadcrumb = document.querySelector(".breadcrumbs [aria-current='page'] .breadcrumb-link");
+const breadcrumbs = document.querySelector(".breadcrumbs");
 const fileBrowser = document.querySelector(".file-browser");
 const fileListBody = document.querySelector(".file-list-body");
 const narrowViewport = window.matchMedia("(max-width: 800px)");
@@ -22,7 +22,7 @@ if (
     !(createFolderDialog instanceof HTMLDialogElement) ||
     !(folderNameInput instanceof HTMLInputElement) ||
     modeButtons.length !== 2 ||
-    !(currentBreadcrumb instanceof HTMLButtonElement) ||
+    !(breadcrumbs instanceof HTMLOListElement) ||
     !(fileBrowser instanceof HTMLElement) ||
     !(fileListBody instanceof HTMLElement)
 ) {
@@ -30,6 +30,79 @@ if (
 }
 
 let currentSection = "all-files";
+let currentPathSegments = getPathSegmentsFromLocation();
+
+function getPathSegmentsFromLocation() {
+    const pathname = window.location.pathname;
+    if (pathname === "/files" || pathname === "/files/")
+        return [];
+    if (!pathname.startsWith("/files/"))
+        return [];
+
+    try {
+        return pathname.slice("/files/".length).split("/").map((encodedSegment) => {
+            const separatorIndex = encodedSegment.lastIndexOf("~");
+            if (separatorIndex <= 0)
+                throw new Error("A folder path segment is missing its ID");
+
+            const name = decodeURIComponent(encodedSegment.slice(0, separatorIndex));
+            const id = encodedSegment.slice(separatorIndex + 1);
+            if (name.length === 0 || !/^[1-9]\d*$/.test(id))
+                throw new Error("A folder path segment is invalid");
+
+            return { name, id };
+        });
+    }
+    catch (error) {
+        console.error("Unable to read the current file path:", error);
+        return [];
+    }
+}
+
+function getBrowserPath(segments) {
+    return `/files${segments.map((segment) => `/${encodeURIComponent(segment.name)}~${segment.id}`).join("")}`;
+}
+
+function renderBreadcrumbs() {
+    const entries = [
+        { name: "All files", path: [] },
+        ...currentPathSegments.map((segment, index) => ({
+            name: segment.name,
+            path: currentPathSegments.slice(0, index + 1)
+        }))
+    ];
+
+    breadcrumbs.replaceChildren(...entries.map((entry, index) => {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.className = "breadcrumb-link";
+        button.type = "button";
+        button.textContent = entry.name;
+        button.addEventListener("click", () => navigateToPath(entry.path));
+        if (index === entries.length - 1)
+            item.setAttribute("aria-current", "page");
+        item.append(button);
+        return item;
+    }));
+}
+
+function navigateToPath(segments, updateHistory = true) {
+    currentSection = "all-files";
+    currentPathSegments = segments;
+    modeButtons.forEach((button) => {
+        const isActive = button.dataset.section === "all-files";
+        button.classList.toggle("is-active", isActive);
+        button.setAttribute("aria-pressed", String(isActive));
+    });
+    fileBrowser.classList.remove("shared-files-view");
+
+    const browserPath = getBrowserPath(currentPathSegments);
+    if (updateHistory && browserPath !== window.location.pathname)
+        window.history.pushState({}, "", browserPath);
+
+    renderBreadcrumbs();
+    loadFiles();
+}
 
 function setNewMenuOpen(isOpen) {
     newMenu.hidden = !isOpen;
@@ -88,26 +161,17 @@ modeButtons.forEach((button) => {
             throw new Error("The selected section has no valid label or identifier");
 
         currentSection = button.dataset.section;
-        currentBreadcrumb.textContent = label.textContent;
-        currentBreadcrumb.dataset.section = button.dataset.section;
         fileBrowser.classList.toggle("shared-files-view", currentSection === "shared-with-you");
 
         if (currentSection === "all-files")
-            loadFiles();
+            navigateToPath([]);
         else if (currentSection === "shared-with-you")
             showFileListMessage("Content shared with you will be shown here");
     });
 });
 
-currentBreadcrumb.addEventListener("click", () => {
-    const targetButton = Array.from(modeButtons).find(
-        (button) => button.dataset.section === currentBreadcrumb.dataset.section
-    );
-
-    if (!(targetButton instanceof HTMLButtonElement))
-        throw new Error("The displayed directory does not match a section");
-    
-    targetButton.click();
+window.addEventListener("popstate", () => {
+    navigateToPath(getPathSegmentsFromLocation(), false);
 });
 
 async function loadCurrentUser() {
@@ -150,6 +214,18 @@ function createFileRow(file) {
     const row = document.createElement("div");
     row.className = "file-row";
     row.setAttribute("role", "row");
+    if (file.isDirectory) {
+        row.tabIndex = 0;
+        row.setAttribute("aria-label", `Open folder ${file.name}`);
+        const folderPath = [...currentPathSegments, { name: file.name, id: file.id }];
+        row.addEventListener("click", () => navigateToPath(folderPath));
+        row.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                navigateToPath(folderPath);
+            }
+        });
+    }
 
     const nameCell = document.createElement("span");
     nameCell.className = "file-name";
@@ -197,8 +273,11 @@ function showFileListMessage(message) {
 }
 
 async function loadFiles() {
+    const requestedPathSegments = [...currentPathSegments];
+    const requestedBrowserPath = getBrowserPath(requestedPathSegments);
     try {
-        const response = await fetch("/api/files");
+        const apiPath = `/api/files${requestedPathSegments.map((segment) => `/${segment.id}`).join("")}`;
+        const response = await fetch(apiPath);
         if (response.status === 401) {
             window.location.href = "/";
             return;
@@ -215,14 +294,15 @@ async function loadFiles() {
                 typeof file.name !== "string" ||
                 typeof file.size !== "number" ||
                 typeof file.isDirectory !== "boolean" ||
-                typeof file.modifiedAt !== "string"
+                typeof file.modifiedAt !== "string" ||
+                (file.isDirectory && (typeof file.id !== "string" || !/^[1-9]\d*$/.test(file.id)))
             ) {
                 throw new Error("The file list response contained an invalid item");
             }
             return createFileRow(file);
         });
 
-        if (currentSection !== "all-files")
+        if (currentSection !== "all-files" || getBrowserPath(currentPathSegments) !== requestedBrowserPath)
             return;
 
         fileListBody.replaceChildren();
@@ -235,7 +315,7 @@ async function loadFiles() {
         fileListBody.append(...rows);
     }
     catch (error) {
-        if (currentSection !== "all-files")
+        if (currentSection !== "all-files" || getBrowserPath(currentPathSegments) !== requestedBrowserPath)
             return;
 
         console.error("Unable to load user files:", error);
@@ -245,3 +325,4 @@ async function loadFiles() {
 
 loadCurrentUser();
 loadFiles();
+renderBreadcrumbs();
