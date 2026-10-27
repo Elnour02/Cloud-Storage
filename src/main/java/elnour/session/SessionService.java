@@ -1,11 +1,14 @@
 package elnour.session;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Base64;
+import java.util.HexFormat;
 
-import elnour.auth.HashService;
 import elnour.config.Config;
 import elnour.user.UserRepository;
 
@@ -14,14 +17,12 @@ public class SessionService {
     private final SessionRepository sessionRepo;
     private final UserRepository userRepo;
     private final Config config;
-    private final HashService hashServe;
     private final SecureRandom secureRand;
 
-    public SessionService(SessionRepository sessionRepository, UserRepository userRepository, Config config, HashService hashService) {
+    public SessionService(SessionRepository sessionRepository, UserRepository userRepository, Config config) {
         this.sessionRepo = sessionRepository;
         this.userRepo = userRepository;
         this.config = config;
-        this.hashServe = hashService;
         secureRand = new SecureRandom();
     }
 
@@ -29,7 +30,7 @@ public class SessionService {
         if (sessionId == null)
             return null;
 
-        return sessionRepo.getUsernameBySessionIdHash(hashServe.hashSessionId(sessionId));
+        return sessionRepo.getUsernameBySessionIdHash(hashSessionId(sessionId));
     }
 
     public String createSession(String username, boolean isPersistent) throws SQLException {
@@ -42,7 +43,7 @@ public class SessionService {
         OffsetDateTime createdAt = OffsetDateTime.now();
         int maxAge = isPersistent ? config.getPersistentCookieMaxAge() : config.getSessionCookieMaxAge();
         
-        Session session = new Session(hashServe.hashSessionId(sessionId), userId, createdAt, createdAt.plusSeconds(maxAge));
+        Session session = new Session(hashSessionId(sessionId), userId, createdAt, createdAt.plusSeconds(maxAge));
         sessionRepo.saveSession(session);
 
         return sessionId;
@@ -51,5 +52,15 @@ public class SessionService {
     public int deleteExpiredSessions() throws SQLException {
         return sessionRepo.deleteExpiredSessions();
     }
+
+    private String hashSessionId(String sessionId) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(sessionId.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        }
+        catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    } 
 
 }

@@ -220,7 +220,15 @@ public class RequestHandler {
             String confirmPassword = jsonObject.get("confirmPassword") instanceof String value ? value : null;
             boolean rememberMe = Boolean.TRUE.equals(jsonObject.get("rememberMe"));
 
-            AuthResult authResult = authServ.authenticateUser(isRegistration, username, password, confirmPassword);
+            AuthResult authResult;
+            try {
+                authResult = authServ.authenticateUser(isRegistration, username, password, confirmPassword);
+            }
+            catch (java.sql.SQLException e) {
+                System.err.println("Authenticate user error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Internal server error", "text/plain");
+                return;
+            }
 
             switch (authResult) {
                 case SUCCESS:
@@ -258,10 +266,6 @@ public class RequestHandler {
 
                 case USERNAME_ALREADY_EXISTS:
                     responseServ.sendTextResponse(os, "409 Conflict", "Username already exists", "text/plain");
-                    break;
-
-                case INTERNAL_ERROR:
-                    responseServ.sendTextResponse(os, "500 Internal Server Error", "Internal server error", "text/plain");
                     break;
 
                 case INVALID_CREDENTIALS:

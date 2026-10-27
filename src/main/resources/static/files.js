@@ -239,7 +239,7 @@ async function loadFiles() {
             return;
 
         console.error("Unable to load user files:", error);
-        showFileListMessage("Unable to load files please try again later");
+        showFileListMessage("Unable to load files, please try again later");
     }
 }
 
