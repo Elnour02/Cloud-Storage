@@ -13,7 +13,6 @@ import java.util.Map;
 import org.json.simple.JSONObject;
 import org.json.simple.JSONValue;
 
-import elnour.auth.AuthResult;
 import elnour.auth.AuthService;
 import elnour.config.Config;
 import elnour.file.FileService;
@@ -82,7 +81,7 @@ public class RequestHandler {
             if (requestMethod.equalsIgnoreCase("GET"))
                 handleGet(os, path, request);
             else if (requestMethod.equalsIgnoreCase("POST"))
-                handlePost(is, os, path, contentLength);
+                handlePost(is, os, path, contentLength, request);
         }
         catch (IOException e) {
             System.err.println("Handle Request Error: " + e);
@@ -140,6 +139,27 @@ public class RequestHandler {
         for (String encodedId : encodedIds) {
             try {
                 long folderId = Long.parseLong(encodedId);
+                if (folderId <= 0)
+                    return null;
+                folderIds.add(folderId);
+            }
+            catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return folderIds;
+    }
+
+    private List<Long> parseFolderIds(Object value) {
+        if (!(value instanceof List<?> encodedIds))
+            return null;
+
+        List<Long> folderIds = new ArrayList<>(encodedIds.size());
+        for (Object encodedId : encodedIds) {
+            if (!(encodedId instanceof String id))
+                return null;
+            try {
+                long folderId = Long.parseLong(id);
                 if (folderId <= 0)
                     return null;
                 folderIds.add(folderId);
@@ -235,7 +255,7 @@ public class RequestHandler {
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
     }
 
-    private void handlePost(InputStream is, OutputStream os, String path, int contentLength) throws IOException {
+    private void handlePost(InputStream is, OutputStream os, String path, int contentLength, ArrayList<String> request) throws IOException {
         byte[] payloadBytes = is.readNBytes(contentLength);
 
         if (payloadBytes.length != contentLength) {
@@ -246,7 +266,60 @@ public class RequestHandler {
         String payload = new String(payloadBytes, StandardCharsets.UTF_8);
         Object parsedPayload = JSONValue.parse(payload);
 
-        if (path.equals("/api/auth/login") || path.equals("/api/auth/register")) {
+        if (path.equals("/api/files/create")) {
+            String username;
+            try {
+                username = sessionServ.getUsername(getCookieValue(request));
+            }
+            catch (java.sql.SQLException e) {
+                System.err.println("Load session error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load session", "text/plain");
+                return;
+            }
+
+            if (username == null) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            if (!(parsedPayload instanceof JSONObject jsonObject)) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
+                return;
+            }
+
+            List<Long> folderPath = parseFolderIds(jsonObject.get("parentPath"));
+            if (folderPath == null) {
+                responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                return;
+            }
+
+            String folderName = jsonObject.get("name") instanceof String value ? value : null;
+            try {
+                FileService.FolderCreationResult result = fileServ.createFolder(username, folderPath, folderName);
+                switch (result) {
+                    case CREATED:
+                            responseServ.sendTextResponse(os, "201 Created", "Created", "text/plain");
+                            break;
+
+                    case INVALID_NAME:
+                            responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder name", "text/plain");
+                            break;
+                            
+                    case PARENT_NOT_FOUND:
+                            responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                            break;
+
+                    case ALREADY_EXISTS:
+                            responseServ.sendTextResponse(os, "409 Conflict", "A folder with that name already exists", "text/plain");
+                }
+            }
+            catch (java.sql.SQLException e) {
+                System.err.println("Create folder error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create folder", "text/plain");
+            }
+        }
+
+        else if (path.equals("/api/auth/login") || path.equals("/api/auth/register")) {
             boolean isRegistration = path.equals("/api/auth/register");
 
             if (!(parsedPayload instanceof JSONObject jsonObject)) {
@@ -256,7 +329,6 @@ public class RequestHandler {
                         isRegistration ? "Bad Request" : "Username and/or password is incorrect",
                         "text/plain"
                 );
-
                 return;
             }
 
@@ -265,7 +337,7 @@ public class RequestHandler {
             String confirmPassword = jsonObject.get("confirmPassword") instanceof String value ? value : null;
             boolean rememberMe = Boolean.TRUE.equals(jsonObject.get("rememberMe"));
 
-            AuthResult authResult;
+            AuthService.AuthResult authResult;
             try {
                 authResult = authServ.authenticateUser(isRegistration, username, password, confirmPassword);
             }
@@ -315,7 +387,6 @@ public class RequestHandler {
 
                 case INVALID_CREDENTIALS:
                     responseServ.sendTextResponse(os, "401 Unauthorized", "Username and/or password is incorrect", "text/plain");
-                    break;
             }
         }
         

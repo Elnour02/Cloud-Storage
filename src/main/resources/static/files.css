@@ -252,6 +252,12 @@ body {
     outline-offset: 1px;
 }
 
+.folder-error-message {
+    margin: 8px 0 0;
+    color: #ff4d4f;
+    font-size: 14px;
+}
+
 .create-folder-actions {
     display: flex;
     justify-content: flex-end;
@@ -356,6 +362,10 @@ body {
     background: none;
     border: 0;
     cursor: pointer;
+}
+
+.breadcrumb-current {
+    padding: 8px 0;
 }
 
 .breadcrumb-link:hover {

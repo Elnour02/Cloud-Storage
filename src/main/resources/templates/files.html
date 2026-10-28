@@ -85,13 +85,14 @@
     </main>
 
     <dialog class="create-folder-dialog" aria-labelledby="create-folder-title">
-        <form method="dialog">
+        <form class="create-folder-form">
             <h2 id="create-folder-title">Create new folder</h2>
             <label class="folder-name-label" for="folder-name">Folder name</label>
-            <input class="folder-name-input" id="folder-name" name="folder-name" type="text" placeholder="Enter folder name">
+            <input class="folder-name-input" id="folder-name" name="folder-name" type="text" placeholder="Enter folder name" maxlength="255">
+            <p class="folder-error-message" role="alert" hidden></p>
             <div class="create-folder-actions">
-                <button class="dialog-cancel-button" type="submit" value="cancel">Cancel</button>
-                <button class="dialog-create-button" type="button">Create</button>
+                <button class="dialog-cancel-button" type="button">Cancel</button>
+                <button class="dialog-create-button" type="submit">Create</button>
             </div>
         </form>
     </dialog>

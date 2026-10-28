@@ -10,6 +10,13 @@ import elnour.user.UserRepository;
 
 public class FileService {
 
+    public enum FolderCreationResult {
+        CREATED,
+        INVALID_NAME,
+        PARENT_NOT_FOUND,
+        ALREADY_EXISTS
+    }
+
     private final FileRepository fileRepo;
     private final UserRepository userRepo;
 
@@ -43,6 +50,42 @@ public class FileService {
         }
 
         return files;
+    }
+
+    public FolderCreationResult createFolder(String username, List<Long> folderPath, String requestedName) throws SQLException {
+        if (requestedName == null)
+            return FolderCreationResult.INVALID_NAME;
+
+        String name = requestedName.strip();
+        Boolean validName = validateName(name);
+        if (!validName)
+            return FolderCreationResult.INVALID_NAME;
+
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return FolderCreationResult.PARENT_NOT_FOUND;
+
+        try {
+            if (!fileRepo.createFolder(userId, folderPath, name))
+                return FolderCreationResult.PARENT_NOT_FOUND;
+
+            return FolderCreationResult.CREATED;
+        }
+        catch (SQLException e) {
+            if ("23505".equals(e.getSQLState()))
+                return FolderCreationResult.ALREADY_EXISTS;
+            throw e;
+        }
+    }
+
+    private boolean validateName(String name) {
+        return !name.isEmpty()
+                && name.codePointCount(0, name.length()) <= 255
+                && !name.equals(".")
+                && !name.equals("..")
+                && !name.contains("/")
+                && !name.contains("\\")
+                && !name.chars().anyMatch(Character::isISOControl);
     }
 
 }

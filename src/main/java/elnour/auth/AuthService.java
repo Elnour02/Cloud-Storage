@@ -14,6 +14,13 @@ import elnour.user.User;
 
 public class AuthService {
 
+    public enum AuthResult {
+        SUCCESS,
+        INVALID_CREDENTIALS,
+        INVALID_INPUT,
+        USERNAME_ALREADY_EXISTS
+    }
+
     private final UserRepository userRepo;
 
     public AuthService(UserRepository userRepository) {

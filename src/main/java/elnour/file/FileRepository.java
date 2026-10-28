@@ -19,11 +19,6 @@ public class FileRepository {
     }
 
     public List<File> getFolderContents(long userId, List<Long> folderPath) throws SQLException {
-        String findFolderSql = """
-                SELECT id
-                FROM files
-                WHERE id = ? AND parent_id = ? AND owner_id = ? AND is_directory = TRUE
-                """;
         String sql = """
                 SELECT id, name, size, is_directory, modified_at
                 FROM files
@@ -32,23 +27,9 @@ public class FileRepository {
                 """;
 
         try (Connection connection = database.getConnection()) {
-            Long folderId = findRootFolderId(connection, userId);
+            Long folderId = findFolderId(connection, userId, folderPath);
             if (folderId == null)
                 return null;
-
-            try (PreparedStatement statement = connection.prepareStatement(findFolderSql)) {
-                for (Long childFolderId : folderPath) {
-                    statement.setLong(1, childFolderId);
-                    statement.setLong(2, folderId);
-                    statement.setLong(3, userId);
-
-                    try (ResultSet resultSet = statement.executeQuery()) {
-                        if (!resultSet.next())
-                            return null;
-                        folderId = childFolderId;
-                    }
-                }
-            }
 
             List<File> files = new ArrayList<>();
 
@@ -71,6 +52,56 @@ public class FileRepository {
 
             return files;
         }
+    }
+
+    public boolean createFolder(long userId, List<Long> folderPath, String name) throws SQLException {
+        String sql = """
+                INSERT INTO files (name, parent_id, owner_id, is_directory)
+                VALUES (?, ?, ?, TRUE)
+                """;
+
+        try (Connection connection = database.getConnection()) {
+            Long parentId = findFolderId(connection, userId, folderPath);
+            if (parentId == null)
+                return false;
+
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setString(1, name);
+                statement.setLong(2, parentId);
+                statement.setLong(3, userId);
+                statement.executeUpdate();
+            }
+
+            return true;
+        }
+    }
+
+    private Long findFolderId(Connection connection, long userId, List<Long> folderPath) throws SQLException {
+        String findFolderSql = """
+                SELECT id
+                FROM files
+                WHERE id = ? AND parent_id = ? AND owner_id = ? AND is_directory = TRUE
+                """;
+
+        Long folderId = findRootFolderId(connection, userId);
+        if (folderId == null)
+            return null;
+
+        try (PreparedStatement statement = connection.prepareStatement(findFolderSql)) {
+            for (Long childFolderId : folderPath) {
+                statement.setLong(1, childFolderId);
+                statement.setLong(2, folderId);
+                statement.setLong(3, userId);
+
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next())
+                        return null;
+                    folderId = childFolderId;
+                }
+            }
+        }
+
+        return folderId;
     }
 
     private Long findRootFolderId(Connection connection, long userId) throws SQLException {

@@ -5,7 +5,11 @@ const newButton = document.querySelector(".new-button");
 const newMenu = document.querySelector(".new-menu");
 const newFolderButton = document.querySelector(".new-folder-option");
 const createFolderDialog = document.querySelector(".create-folder-dialog");
+const createFolderForm = document.querySelector(".create-folder-form");
 const folderNameInput = document.querySelector(".folder-name-input");
+const folderErrorMessage = document.querySelector(".folder-error-message");
+const cancelFolderButton = document.querySelector(".dialog-cancel-button");
+const createFolderSubmitButton = document.querySelector(".dialog-create-button");
 const modeButtons = document.querySelectorAll(".side-panel-button");
 const breadcrumbs = document.querySelector(".breadcrumbs");
 const fileBrowser = document.querySelector(".file-browser");
@@ -20,7 +24,11 @@ if (
     !(newMenu instanceof HTMLElement) ||
     !(newFolderButton instanceof HTMLButtonElement) ||
     !(createFolderDialog instanceof HTMLDialogElement) ||
+    !(createFolderForm instanceof HTMLFormElement) ||
     !(folderNameInput instanceof HTMLInputElement) ||
+    !(folderErrorMessage instanceof HTMLParagraphElement) ||
+    !(cancelFolderButton instanceof HTMLButtonElement) ||
+    !(createFolderSubmitButton instanceof HTMLButtonElement) ||
     modeButtons.length !== 2 ||
     !(breadcrumbs instanceof HTMLOListElement) ||
     !(fileBrowser instanceof HTMLElement) ||
@@ -64,6 +72,18 @@ function getBrowserPath(segments) {
 }
 
 function renderBreadcrumbs() {
+    if (currentSection === "shared-with-you") {
+        const item = document.createElement("li");
+        item.setAttribute("aria-current", "page");
+
+        const label = document.createElement("span");
+        label.className = "breadcrumb-current";
+        label.textContent = "Shared with you";
+        item.append(label);
+        breadcrumbs.replaceChildren(item);
+        return;
+    }
+
     const entries = [
         { name: "All files", path: [] },
         ...currentPathSegments.map((segment, index) => ({
@@ -115,8 +135,55 @@ newButton.addEventListener("click", () => {
 
 newFolderButton.addEventListener("click", () => {
     setNewMenuOpen(false);
+    folderNameInput.value = "";
+    folderErrorMessage.hidden = true;
+    folderErrorMessage.textContent = "";
     createFolderDialog.showModal();
     folderNameInput.focus();
+});
+
+cancelFolderButton.addEventListener("click", () => {
+    createFolderDialog.close();
+});
+
+createFolderForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    folderErrorMessage.hidden = true;
+    createFolderSubmitButton.disabled = true;
+
+    try {
+        const response = await fetch("/api/files/create", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                name: folderNameInput.value,
+                parentPath: currentPathSegments.map((segment) => segment.id)
+            })
+        });
+
+        if (response.status === 401) {
+            window.location.href = "/";
+            return;
+        }
+        if (!response.ok) {
+            const message = await response.text();
+            throw new Error(message || `Folder creation failed with status ${response.status}`);
+        }
+
+        createFolderDialog.close();
+        loadFiles();
+    }
+    catch (error) {
+        console.error("Unable to create folder:", error);
+        folderErrorMessage.textContent = error instanceof Error ? error.message : "Unable to create folder";
+        folderErrorMessage.hidden = false;
+        folderNameInput.focus();
+    }
+    finally {
+        createFolderSubmitButton.disabled = false;
+    }
 });
 
 document.addEventListener("click", (event) => {
@@ -165,8 +232,10 @@ modeButtons.forEach((button) => {
 
         if (currentSection === "all-files")
             navigateToPath([]);
-        else if (currentSection === "shared-with-you")
+        else if (currentSection === "shared-with-you") {
+            renderBreadcrumbs();
             showFileListMessage("Content shared with you will be shown here");
+        }
     });
 });
 
