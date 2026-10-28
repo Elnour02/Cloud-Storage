@@ -330,6 +330,7 @@ body {
 
 .workspace-search:focus-within {
     outline: 2px solid #048acd;
+    outline-offset: 1px;
 }
 
 .breadcrumbs {

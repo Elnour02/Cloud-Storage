@@ -76,5 +76,22 @@ public class ResponseService {
             System.err.println("Send text response error: " + e);
         }
     }
+
+    public void sendRedirect(OutputStream os, String location) {
+        try {
+            String response =
+                    "HTTP/1.1 302 Found\r\n"
+                    + "Location: " + location + "\r\n"
+                    + "Content-Length: 0\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+        }
+        catch (IOException e) {
+            System.err.println("Send redirect error: " + e);
+        }
+    }
     
 }

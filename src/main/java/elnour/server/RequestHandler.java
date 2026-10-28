@@ -164,7 +164,19 @@ public class RequestHandler {
             return;
         }
 
-        if (path.equals("/") || path.equals("/files") || path.startsWith("/files/")) {
+        if (path.equals("/") && username != null) {
+            responseServ.sendRedirect(os, "/files");
+        }
+        
+        else if ((path.equals("/files") || path.startsWith("/files/")) && username == null) {
+            responseServ.sendRedirect(os, "/");
+        }
+
+        else if (path.equals("/files/")) {
+            responseServ.sendRedirect(os, "/files");
+        }
+        
+        else if (path.equals("/") || path.equals("/files") || path.startsWith("/files/")) {
             if (username != null) 
                 responseServ.sendFile(os, "templates/files.html", "text/html");
             else

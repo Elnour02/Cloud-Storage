@@ -31,8 +31,10 @@ public class FileService {
 
         for (File file : folderContents) {
             Map<String, Object> jsonFile = new LinkedHashMap<>();
+
             if (file.isDirectory())
                 jsonFile.put("id", Long.toString(file.getId()));
+            
             jsonFile.put("name", file.getName());
             jsonFile.put("size", file.getSize());
             jsonFile.put("isDirectory", file.isDirectory());
