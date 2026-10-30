@@ -6,8 +6,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 import org.json.simple.JSONObject;
@@ -77,11 +77,13 @@ public class RequestHandler {
 
             for (String reqLine : request)
                 System.out.println(reqLine);
+
+            String sessionId = getCookieValue(request);
             
             if (requestMethod.equalsIgnoreCase("GET"))
-                handleGet(os, path, request);
+                handleGet(os, path, sessionId);
             else if (requestMethod.equalsIgnoreCase("POST"))
-                handlePost(is, os, path, contentLength, request);
+                handlePost(is, os, path, contentLength, sessionId);
         }
         catch (IOException e) {
             System.err.println("Handle Request Error: " + e);
@@ -127,56 +129,30 @@ public class RequestHandler {
         return null;
     }
 
-    private List<Long> parseFolderIds(String path) {
+    private Long parseFolderId(String value) {
+        try {
+            long folderId = Long.parseLong(value);
+            return folderId > 0 ? folderId : null;
+        }
+        catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private Long parseFolderIdFromPath(String path) {
         String prefix = "/api/files";
-        if (path.equals(prefix) || path.equals(prefix + "/"))
-            return List.of();
         if (!path.startsWith(prefix + "/"))
             return null;
 
-        String[] encodedIds = path.substring(prefix.length() + 1).split("/", -1);
-        List<Long> folderIds = new ArrayList<>(encodedIds.length);
-        for (String encodedId : encodedIds) {
-            try {
-                long folderId = Long.parseLong(encodedId);
-                if (folderId <= 0)
-                    return null;
-                folderIds.add(folderId);
-            }
-            catch (NumberFormatException e) {
-                return null;
-            }
-        }
-        return folderIds;
-    }
-
-    private List<Long> parseFolderIds(Object value) {
-        if (!(value instanceof List<?> encodedIds))
-            return null;
-
-        List<Long> folderIds = new ArrayList<>(encodedIds.size());
-        for (Object encodedId : encodedIds) {
-            if (!(encodedId instanceof String id))
-                return null;
-            try {
-                long folderId = Long.parseLong(id);
-                if (folderId <= 0)
-                    return null;
-                folderIds.add(folderId);
-            }
-            catch (NumberFormatException e) {
-                return null;
-            }
-        }
-        return folderIds;
+        int lastSlash = path.lastIndexOf('/');
+        return parseFolderId(path.substring(lastSlash + 1));
     }
 
     @SuppressWarnings("unchecked")
-	private void handleGet(OutputStream os, String path, ArrayList<String> request) {
-        String sessionId = getCookieValue(request);
-        String username;
+	private void handleGet(OutputStream os, String path, String sessionId) {
+        boolean validSession;
         try {
-            username = sessionServ.getUsername(sessionId);
+            validSession = sessionServ.validateSession(sessionId);
         }
         catch (java.sql.SQLException e) {
             System.err.println("Load session error: " + e);
@@ -184,11 +160,11 @@ public class RequestHandler {
             return;
         }
 
-        if (path.equals("/") && username != null) {
+        if (path.equals("/") && validSession) {
             responseServ.sendRedirect(os, "/files");
         }
         
-        else if ((path.equals("/files") || path.startsWith("/files/")) && username == null) {
+        else if ((path.equals("/files") || path.startsWith("/files/")) && !validSession) {
             responseServ.sendRedirect(os, "/");
         }
 
@@ -197,15 +173,25 @@ public class RequestHandler {
         }
         
         else if (path.equals("/") || path.equals("/files") || path.startsWith("/files/")) {
-            if (username != null) 
+            if (validSession) 
                 responseServ.sendFile(os, "templates/files.html", "text/html");
             else
                 responseServ.sendFile(os, "templates/login.html", "text/html");
         }
 
         else if (path.equals("/api/user/me/username")) {
-            if (username == null) {
+            if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            String username;
+            try {
+                username = sessionServ.getUsername(sessionId);
+            }
+            catch (SQLException e) {
+                System.err.println("Get username from session error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to get username", "text/plain");
                 return;
             }
 
@@ -215,18 +201,28 @@ public class RequestHandler {
         }
 
         else if (path.equals("/api/files") || path.startsWith("/api/files/")) {
-            if (username == null) {
+            if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
                 return;
             }
 
+            String username;
             try {
-                List<Long> folderPath = parseFolderIds(path);
-                if (folderPath == null) {
+                username = sessionServ.getUsername(sessionId);
+            }
+            catch (SQLException e) {
+                System.err.println("Get username from session error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to get username", "text/plain");
+                return;
+            }
+
+            try {
+                Long folderId = path.equals("/api/files") || path.equals("/api/files/") ? fileServ.getRootFolderId(username) : parseFolderIdFromPath(path);
+                if (folderId == null) {
                     responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
                     return;
                 }
-                ArrayList<Map<String, Object>> files = fileServ.getFolderContents(username, folderPath);
+                ArrayList<Map<String, Object>> files = fileServ.getFolderContents(username, folderId);
                 if (files == null) {
                     responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
                     return;
@@ -251,11 +247,17 @@ public class RequestHandler {
         else if (path.equals("/static/files.js"))
             responseServ.sendFile(os, "static/files.js", "application/javascript");
 
+        else if (path.equals("/static/files-navigation.js"))
+            responseServ.sendFile(os, "static/files-navigation.js", "application/javascript");
+
+        else if (path.equals("/static/files-list.js"))
+            responseServ.sendFile(os, "static/files-list.js", "application/javascript");
+
         else
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
     }
 
-    private void handlePost(InputStream is, OutputStream os, String path, int contentLength, ArrayList<String> request) throws IOException {
+    private void handlePost(InputStream is, OutputStream os, String path, int contentLength, String sessionId) throws IOException {
         byte[] payloadBytes = is.readNBytes(contentLength);
 
         if (payloadBytes.length != contentLength) {
@@ -266,18 +268,18 @@ public class RequestHandler {
         String payload = new String(payloadBytes, StandardCharsets.UTF_8);
         Object parsedPayload = JSONValue.parse(payload);
 
-        if (path.equals("/api/files/create")) {
-            String username;
-            try {
-                username = sessionServ.getUsername(getCookieValue(request));
-            }
-            catch (java.sql.SQLException e) {
-                System.err.println("Load session error: " + e);
-                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load session", "text/plain");
-                return;
-            }
+        boolean validSession;
+        try {
+            validSession = sessionServ.validateSession(sessionId);
+        }
+        catch (java.sql.SQLException e) {
+            System.err.println("Load session error: " + e);
+            responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load session", "text/plain");
+            return;
+        }
 
-            if (username == null) {
+        if (path.equals("/api/files/create")) {
+            if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
                 return;
             }
@@ -287,15 +289,38 @@ public class RequestHandler {
                 return;
             }
 
-            List<Long> folderPath = parseFolderIds(jsonObject.get("parentPath"));
-            if (folderPath == null) {
+            if (!jsonObject.containsKey("parentId")) {
                 responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                return;
+            }
+
+            Object parentIdValue = jsonObject.get("parentId");
+            Long folderId = parentIdValue == null ? null : parentIdValue instanceof String value ? parseFolderId(value) : null;
+            if (parentIdValue != null && folderId == null) {
+                responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                return;
+            }
+
+            String username;
+            try {
+                username = sessionServ.getUsername(sessionId);
+            }
+            catch (SQLException e) {
+                System.err.println("Get username from session error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to get username", "text/plain");
                 return;
             }
 
             String folderName = jsonObject.get("name") instanceof String value ? value : null;
             try {
-                FileService.FolderCreationResult result = fileServ.createFolder(username, folderPath, folderName);
+                if (folderId == null)
+                    folderId = fileServ.getRootFolderId(username);
+                if (folderId == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                    return;
+                }
+
+                FileService.FolderCreationResult result = fileServ.createFolder(username, folderId, folderName);
                 switch (result) {
                     case CREATED:
                             responseServ.sendTextResponse(os, "201 Created", "Created", "text/plain");
@@ -343,23 +368,23 @@ public class RequestHandler {
             }
             catch (java.sql.SQLException e) {
                 System.err.println("Authenticate user error: " + e);
-                responseServ.sendTextResponse(os, "500 Internal Server Error", "Internal server error", "text/plain");
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to authenticate user", "text/plain");
                 return;
             }
 
             switch (authResult) {
                 case SUCCESS:
-                    String sessionId;
+                    String newSessionId;
                     try {
-                        sessionId = sessionServ.createSession(username, rememberMe);
+                        newSessionId = sessionServ.createSession(username, rememberMe);
                     }
                     catch (java.sql.SQLException e) {
                         System.err.println("Create session error: " + e);
-                        responseServ.sendTextResponse(os, "500 Internal Server Error", "Internal server error", "text/plain");
+                        responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create new session", "text/plain");
                         break;
                     }
 
-                    String cookie = "SESSION_ID=" + sessionId + "; Path=/" + "; HttpOnly" + "; SameSite=Lax";
+                    String cookie = "SESSION_ID=" + newSessionId + "; Path=/" + "; HttpOnly" + "; SameSite=Lax";
                     if (rememberMe)
                         cookie += "; Max-Age=" + config.getPersistentCookieMaxAge();
 

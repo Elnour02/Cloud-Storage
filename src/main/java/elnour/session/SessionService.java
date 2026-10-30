@@ -26,10 +26,14 @@ public class SessionService {
         secureRand = new SecureRandom();
     }
 
-     public String getUsername(String sessionId) throws SQLException {
-        if (sessionId == null)
-            return null;
+    public Boolean validateSession(String sessionId) throws SQLException {
+        if (sessionId == null) 
+            return false;
 
+        return getUsername(sessionId) != null ? true : false;
+    } 
+
+     public String getUsername(String sessionId) throws SQLException {
         return sessionRepo.getUsernameBySessionIdHash(hashSessionId(sessionId));
     }
 

@@ -357,11 +357,16 @@ body {
 
 .breadcrumb-link {
     padding: 8px 0;
-    color: inherit;
+    color: #aaa;
     font: inherit;
     background: none;
     border: 0;
     cursor: pointer;
+}
+
+.breadcrumbs [aria-current="page"] .breadcrumb-link,
+.breadcrumbs [aria-current="page"] .breadcrumb-current {
+    color: #fff;
 }
 
 .breadcrumb-current {
@@ -430,6 +435,7 @@ body {
     color: #aaa;
     text-align: center;
     font-size: 18px;
+    white-space: pre-line;
 }
 
 .file-row {

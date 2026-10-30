@@ -25,14 +25,14 @@ public class FileService {
         this.userRepo = userRepo;
     }
 
-    public ArrayList<Map<String, Object>> getFolderContents(String username, List<Long> folderPath) throws SQLException {
+    public ArrayList<Map<String, Object>> getFolderContents(String username, long folderId) throws SQLException {
         Long userId = userRepo.getUserIdByUsername(username);
         ArrayList<Map<String, Object>> files = new ArrayList<>();
 
         if (userId == null)
             return files;
 
-        List<File> folderContents = fileRepo.getFolderContents(userId, folderPath);
+        List<File> folderContents = fileRepo.getFolderContents(userId, folderId);
         if (folderContents == null)
             return null;
 
@@ -52,7 +52,12 @@ public class FileService {
         return files;
     }
 
-    public FolderCreationResult createFolder(String username, List<Long> folderPath, String requestedName) throws SQLException {
+    public Long getRootFolderId(String username) throws SQLException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        return userId == null ? null : fileRepo.getRootFolderId(userId);
+    }
+
+    public FolderCreationResult createFolder(String username, long folderId, String requestedName) throws SQLException {
         if (requestedName == null)
             return FolderCreationResult.INVALID_NAME;
 
@@ -66,7 +71,7 @@ public class FileService {
             return FolderCreationResult.PARENT_NOT_FOUND;
 
         try {
-            if (!fileRepo.createFolder(userId, folderPath, name))
+            if (!fileRepo.createFolder(userId, folderId, name))
                 return FolderCreationResult.PARENT_NOT_FOUND;
 
             return FolderCreationResult.CREATED;
