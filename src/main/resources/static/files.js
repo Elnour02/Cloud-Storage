@@ -66,6 +66,12 @@ function setNewMenuOpen(isOpen) {
     newButton.setAttribute("aria-expanded", String(isOpen));
 }
 
+function clearFolderError() {
+    folderErrorMessage.hidden = true;
+    folderErrorMessage.textContent = "";
+    folderNameInput.removeAttribute("aria-invalid");
+}
+
 newButton.addEventListener("click", () => {
     setNewMenuOpen(newMenu.hidden);
 });
@@ -73,10 +79,14 @@ newButton.addEventListener("click", () => {
 newFolderButton.addEventListener("click", () => {
     setNewMenuOpen(false);
     folderNameInput.value = "";
-    folderErrorMessage.hidden = true;
-    folderErrorMessage.textContent = "";
+    clearFolderError();
     createFolderDialog.showModal();
     folderNameInput.focus();
+});
+
+folderNameInput.addEventListener("input", () => {
+    if (!folderErrorMessage.hidden)
+        clearFolderError();
 });
 
 cancelFolderButton.addEventListener("click", () => {
@@ -85,7 +95,7 @@ cancelFolderButton.addEventListener("click", () => {
 
 createFolderForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    folderErrorMessage.hidden = true;
+    clearFolderError();
     createFolderSubmitButton.disabled = true;
 
     try {
@@ -116,6 +126,7 @@ createFolderForm.addEventListener("submit", async (event) => {
         console.error("Unable to create folder:", error);
         folderErrorMessage.textContent = error instanceof Error ? error.message : "Unable to create folder";
         folderErrorMessage.hidden = false;
+        folderNameInput.setAttribute("aria-invalid", "true");
         folderNameInput.focus();
     }
     finally {

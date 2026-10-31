@@ -364,7 +364,7 @@ public class RequestHandler {
 
             AuthService.AuthResult authResult;
             try {
-                authResult = authServ.authenticateUser(isRegistration, username, password, confirmPassword);
+                authResult = isRegistration ? authServ.register(username, password, confirmPassword) : authServ.login(username, password);
             }
             catch (java.sql.SQLException e) {
                 System.err.println("Authenticate user error: " + e);

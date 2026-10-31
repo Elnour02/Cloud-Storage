@@ -27,42 +27,39 @@ public class AuthService {
         this.userRepo = userRepository;
     }
 
-    public AuthResult authenticateUser(Boolean isRegistration, String username, String password, String confirmPassword) throws SQLException {
-        boolean validCredentials = validateCredentials(username, password, confirmPassword, isRegistration);
-
-        if (!validCredentials) 
+    public AuthResult login(String username, String password) throws SQLException {
+        if (!isValidUsername(username) || !isValidPassword(password))
             return AuthResult.INVALID_INPUT;
-        
-        if (isRegistration) {
-            String passwordHash = hashPassword(password);
-            try {
-                userRepo.insertUser(username, passwordHash);
-                return AuthResult.SUCCESS;
-            }
-            catch (SQLException e) {
-                if ("23505".equals(e.getSQLState()))
-                    return AuthResult.USERNAME_ALREADY_EXISTS;
-                throw e;
-            }
+
+        User user = userRepo.getUserByUsername(username);
+        if (user != null && verifyPassword(password, user.getPasswordHash()))
+            return AuthResult.SUCCESS;
+
+        return AuthResult.INVALID_CREDENTIALS;
+    }
+
+    public AuthResult register(String username, String password, String confirmPassword) throws SQLException {
+        if (!isValidUsername(username) || !isValidPassword(password) || !isValidPassword(confirmPassword) || !password.equals(confirmPassword))
+            return AuthResult.INVALID_INPUT;
+
+        String passwordHash = hashPassword(password);
+        try {
+            userRepo.insertUser(username, passwordHash);
+            return AuthResult.SUCCESS;
         }
-        else {
-            User user = userRepo.getUserByUsername(username);
-            
-            if (user != null && verifyPassword(password, user.getPasswordHash()))
-                return AuthResult.SUCCESS;
-            else
-                return AuthResult.INVALID_CREDENTIALS;
+        catch (SQLException e) {
+            if ("23505".equals(e.getSQLState()))
+                return AuthResult.USERNAME_ALREADY_EXISTS;
+            throw e;
         }
     }
 
-    private boolean validateCredentials(String username, String password, String confirmPassword, boolean isRegistration) {
-        return isRegistration
-                ? username != null && !username.isEmpty() && username.length() <= 20 && username.matches("[\\p{L}0-9_-]+")
-                        && password != null && password.length() >= 8 && password.length() <= 64
-                        && confirmPassword != null && confirmPassword.length() >= 8 && confirmPassword.length() <= 64
-                        && password.equals(confirmPassword)
-                : username != null && !username.isEmpty() && username.length() <= 20 && username.matches("[\\p{L}0-9_-]+")
-                        && password != null && password.length() >= 8 && password.length() <= 64;
+    private boolean isValidUsername(String username) {
+        return username != null && !username.isEmpty() && username.length() <= 20 && username.matches("[\\p{L}0-9_-]+");
+    }
+
+    private boolean isValidPassword(String password) {
+        return password != null && password.length() >= 8 && password.length() <= 64;
     }
 
     private String hashPassword(String password) {
