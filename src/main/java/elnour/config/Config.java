@@ -70,6 +70,14 @@ public class Config {
         return Path.of(value).toAbsolutePath().normalize();
     }
 
+    public int getMaxUploadFileSize() {
+        String value = env.get("MAX_UPLOAD_FILE_SIZE");
+        if (value == null || value.isEmpty())
+            throw new IllegalStateException("MAX_UPLOAD_FILE_SIZE environment variable is not set or empty");
+
+        return Integer.parseInt(value);
+    }
+
     private void loadEnv() {
         try {
             env = new HashMap<>();

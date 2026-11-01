@@ -7,10 +7,18 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import elnour.database.Database;
 
 public class FileRepository {
+
+    public enum UploadResult {
+        UPLOADED,
+        BATCH_NOT_ACTIVE,
+        PARENT_NOT_FOUND,
+        ALREADY_EXISTS
+    }
 
     private final Database database;
 
@@ -20,10 +28,13 @@ public class FileRepository {
 
     public List<File> getFolderContents(long userId, long folderId) throws SQLException {
         String sql = """
-                SELECT child.id AS child_id, child.name, child.size, child.is_directory, child.modified_at
+                SELECT child.id AS child_id,
+                       child.name,
+                       child.size,
+                       child.is_directory,
+                       child.modified_at
                 FROM files target
-                LEFT JOIN files child
-                ON child.parent_id = target.id AND child.owner_id = ?
+                LEFT JOIN files child ON child.parent_id = target.id AND child.owner_id = ?
                 WHERE target.id = ? AND target.owner_id = ? AND target.is_directory = TRUE
                 ORDER BY child.is_directory DESC, child.name
                 """;
@@ -78,6 +89,201 @@ public class FileRepository {
         }
     }
 
+    public UUID createUploadBatch(long userId) throws SQLException {
+        UUID batchId = UUID.randomUUID();
+        String sql = "INSERT INTO upload_batches (id, owner_id) VALUES (?, ?)";
+
+        try (Connection connection = database.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, batchId);
+            statement.setLong(2, userId);
+            statement.executeUpdate();
+        }
+
+        return batchId;
+    }
+
+    public boolean finalizeUploadBatch(long userId, UUID batchId) throws SQLException {
+        String sql = "SELECT finalize_upload_batch(?, ?)";
+
+        try (Connection connection = database.getConnection();
+            PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, batchId);
+            statement.setLong(2, userId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                resultSet.next();
+                return resultSet.getBoolean(1);
+            }
+        }
+    }
+
+    public UploadResult uploadFile(
+            long userId,
+            UUID batchId,
+            long folderId,
+            List<String> directoryNames,
+            String fileName,
+            long size,
+            String mimeType,
+            String storageKey
+    ) throws SQLException {
+        try (Connection connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+
+            try {
+                String findBatchSql = """
+                        SELECT id
+                        FROM upload_batches
+                        WHERE id = ? AND owner_id = ? AND finalized_at IS NULL
+                        FOR UPDATE
+                        """;
+                try (PreparedStatement statement = connection.prepareStatement(findBatchSql)) {
+                    statement.setObject(1, batchId);
+                    statement.setLong(2, userId);
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        if (!resultSet.next()) {
+                            connection.rollback();
+                            return UploadResult.BATCH_NOT_ACTIVE;
+                        }
+                    }
+                }
+
+                String findDirectorySql = """
+                        SELECT id
+                        FROM files
+                        WHERE id = ? AND owner_id = ? AND is_directory = TRUE
+                        FOR UPDATE
+                        """;
+                long currentFolderId;
+                try (PreparedStatement statement = connection.prepareStatement(findDirectorySql)) {
+                    statement.setLong(1, folderId);
+                    statement.setLong(2, userId);
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        if (!resultSet.next()) {
+                            connection.rollback();
+                            return UploadResult.PARENT_NOT_FOUND;
+                        }
+                        currentFolderId = resultSet.getLong("id");
+                    }
+                }
+
+                for (String directoryName : directoryNames) {
+                    Long existingDirectoryId = getChildDirectoryId(connection, userId, currentFolderId, directoryName);
+                    if (existingDirectoryId != null) {
+                        currentFolderId = existingDirectoryId;
+                        continue;
+                    }
+
+                    if (childExists(connection, userId, currentFolderId, directoryName)) {
+                        connection.rollback();
+                        return UploadResult.ALREADY_EXISTS;
+                    }
+
+                    String insertDirectorySql = """
+                            INSERT INTO files (name, parent_id, owner_id, is_directory)
+                            VALUES (?, ?, ?, TRUE)
+                            RETURNING id
+                            """;
+                    try (PreparedStatement statement = connection.prepareStatement(insertDirectorySql)) {
+                        statement.setString(1, directoryName);
+                        statement.setLong(2, currentFolderId);
+                        statement.setLong(3, userId);
+                        try (ResultSet resultSet = statement.executeQuery()) {
+                            resultSet.next();
+                            currentFolderId = resultSet.getLong("id");
+                        }
+                    }
+                }
+
+                if (childExists(connection, userId, currentFolderId, fileName)) {
+                    connection.rollback();
+                    return UploadResult.ALREADY_EXISTS;
+                }
+
+                String insertFileSql = """
+                        INSERT INTO files (name, parent_id, owner_id, storage_key, size, mime_type, is_directory)
+                        VALUES (?, ?, ?, ?, ?, ?, FALSE)
+                        RETURNING id
+                        """;
+                long fileId;
+                try (PreparedStatement statement = connection.prepareStatement(insertFileSql)) {
+                    statement.setString(1, fileName);
+                    statement.setLong(2, currentFolderId);
+                    statement.setLong(3, userId);
+                    statement.setString(4, storageKey);
+                    statement.setLong(5, size);
+                    statement.setString(6, mimeType);
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        resultSet.next();
+                        fileId = resultSet.getLong("id");
+                    }
+                }
+
+                try (PreparedStatement statement = connection.prepareStatement("INSERT INTO upload_batch_files (batch_id, file_id) VALUES (?, ?)")) {
+                    statement.setObject(1, batchId);
+                    statement.setLong(2, fileId);
+                    statement.executeUpdate();
+                }
+
+                try (PreparedStatement statement = connection.prepareStatement("UPDATE users SET storage_used = storage_used + ? WHERE id = ?")) {
+                    statement.setLong(1, size);
+                    statement.setLong(2, userId);
+                    statement.executeUpdate();
+                }
+
+                connection.commit();
+                return UploadResult.UPLOADED;
+            }
+            catch (SQLException e) {
+                try {
+                    connection.rollback();
+                }
+                catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                if ("23505".equals(e.getSQLState()))
+                    return UploadResult.ALREADY_EXISTS;
+                throw e;
+            }
+        }
+    }
+
+    private Long getChildDirectoryId(Connection connection, long userId, long parentId, String name) throws SQLException {
+        String sql = """
+                SELECT id
+                FROM files
+                WHERE parent_id = ? AND owner_id = ? AND name = ? AND is_directory = TRUE
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, parentId);
+            statement.setLong(2, userId);
+            statement.setString(3, name);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getLong("id") : null;
+            }
+        }
+    }
+
+    private boolean childExists(Connection connection, long userId, long parentId, String name) throws SQLException {
+        String sql = """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM files
+                    WHERE parent_id = ? AND owner_id = ? AND name = ?
+                )
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, parentId);
+            statement.setLong(2, userId);
+            statement.setString(3, name);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                resultSet.next();
+                return resultSet.getBoolean(1);
+            }
+        }
+    }
+
     public Long getRootFolderId(long userId) throws SQLException {
         String sql = """
                 SELECT id
@@ -86,7 +292,7 @@ public class FileRepository {
                 """;
 
         try (Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
+            PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, userId);
 
             try (ResultSet resultSet = statement.executeQuery()) {

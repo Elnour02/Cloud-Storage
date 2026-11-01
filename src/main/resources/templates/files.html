@@ -46,13 +46,21 @@
                             </svg>
                             <span>Create new folder</span>
                         </button>
-                        <button class="new-menu-option" type="button">
+                        <button class="new-menu-option upload-folder-option" type="button">
+                            <svg class="new-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h5l2 2H19.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM12 16V10m-2.5 2.5L12 10l2.5 2.5"></path>
+                            </svg>
+                            <span>Upload folder</span>
+                        </button>
+                        <button class="new-menu-option upload-files-option" type="button">
                             <svg class="new-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"></path>
                             </svg>
-                            <span>Upload content</span>
+                            <span>Upload files</span>
                         </button>
                     </div>
+                    <input class="upload-files-input" type="file" multiple hidden>
+                    <input class="upload-folder-input" type="file" webkitdirectory directory multiple hidden>
                 </div>
                 <nav class="breadcrumb-bar" aria-label="File path">
                     <ol class="breadcrumbs">
@@ -95,6 +103,16 @@
                 <button class="dialog-create-button" type="submit">Create</button>
             </div>
         </form>
+    </dialog>
+
+    <dialog class="upload-progress-dialog" aria-labelledby="upload-progress-title">
+        <h2 id="upload-progress-title">Upload files</h2>
+        <progress class="upload-progress" max="100" value="0" hidden></progress>
+        <output class="upload-progress-value" aria-live="polite" hidden></output>
+        <p class="upload-error" role="alert" hidden></p>
+        <div class="upload-progress-actions">
+            <button class="upload-done-button" type="button" hidden>Done</button>
+        </div>
     </dialog>
 
     <script type="module" src="/static/files.js"></script>

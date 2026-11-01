@@ -1,6 +1,6 @@
 import { getBrowserPath } from "/static/files-navigation.js";
 
-function formatFileSize(size, isDirectory) {
+function formatFileSize(size) {
     if (size < 1024)
         return `${size} B`;
     if (size < 1024 * 1024)
@@ -58,10 +58,31 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
     const sizeCell = document.createElement("span");
     sizeCell.className = "file-detail";
     sizeCell.setAttribute("role", "cell");
-    sizeCell.textContent = formatFileSize(file.size, file.isDirectory);
+    sizeCell.textContent = formatFileSize(file.size);
 
     row.append(nameCell, modifiedCell, sizeCell);
     return row;
+}
+
+function createDirectorySummary(files) {
+    const summary = document.createElement("div");
+    summary.className = "directory-summary";
+    summary.setAttribute("role", "row");
+
+    const itemCount = document.createElement("span");
+    itemCount.setAttribute("role", "cell");
+    itemCount.textContent = `${files.length} ${files.length === 1 ? "item" : "items"}`;
+
+    const spacer = document.createElement("span");
+    spacer.setAttribute("role", "cell");
+
+    const totalSize = files.reduce((total, file) => total + file.size, 0);
+    const size = document.createElement("span");
+    size.setAttribute("role", "cell");
+    size.textContent = formatFileSize(totalSize);
+
+    summary.append(itemCount, spacer, size);
+    return summary;
 }
 
 export function showFileListMessage(fileListBody, message) {
@@ -113,7 +134,7 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
             return;
         }
 
-        fileListBody.append(...rows);
+        fileListBody.append(...rows, createDirectorySummary(files));
     }
     catch (error) {
         if (getCurrentSection() !== "all-files" || getBrowserPath(getCurrentPathSegments()) !== requestedBrowserPath)

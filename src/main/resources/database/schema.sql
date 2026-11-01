@@ -1,5 +1,7 @@
 DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS permissions;
+DROP TABLE IF EXISTS upload_batch_files;
+DROP TABLE IF EXISTS upload_batches;
 DROP TABLE IF EXISTS files;
 DROP TABLE IF EXISTS users;
 
@@ -44,6 +46,36 @@ CREATE TABLE files (
         CHECK (parent_id IS NOT NULL OR is_directory = TRUE)
 );
 
+CREATE TABLE upload_batches (
+    id UUID PRIMARY KEY,
+    owner_id BIGINT NOT NULL,
+    finalized_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_upload_batches_owner
+        FOREIGN KEY (owner_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE upload_batch_files (
+    batch_id UUID NOT NULL,
+    file_id BIGINT NOT NULL,
+
+    CONSTRAINT pk_upload_batch_files
+        PRIMARY KEY (batch_id, file_id),
+
+    CONSTRAINT fk_upload_batch_files_batch
+        FOREIGN KEY (batch_id)
+        REFERENCES upload_batches(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_upload_batch_files_file
+        FOREIGN KEY (file_id)
+        REFERENCES files(id)
+        ON DELETE CASCADE
+);
+
 CREATE TABLE permissions (
     id BIGSERIAL PRIMARY KEY,
     file_id BIGINT NOT NULL,
@@ -75,6 +107,128 @@ CREATE TABLE sessions (
         REFERENCES users(id)
         ON DELETE CASCADE
 );
+
+----------------------------------------------------------------------------------------------------------------
+-- FUNCTIONS
+----------------------------------------------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION finalize_upload_batch(p_batch_id UUID, p_owner_id BIGINT)
+RETURNS BOOLEAN AS $$
+DECLARE
+    batch_finalized_at TIMESTAMPTZ;
+    affected_folder RECORD;
+BEGIN
+    SELECT finalized_at
+    INTO batch_finalized_at
+    FROM upload_batches
+    WHERE id = p_batch_id AND owner_id = p_owner_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    IF batch_finalized_at IS NOT NULL THEN
+        RETURN TRUE;
+    END IF;
+
+    FOR affected_folder IN
+        WITH RECURSIVE affected_folders(folder_id) AS (
+            SELECT file_entry.parent_id
+            FROM upload_batch_files batch_file
+            JOIN files file_entry ON file_entry.id = batch_file.file_id
+            WHERE batch_file.batch_id = p_batch_id
+                AND file_entry.owner_id = p_owner_id
+                AND file_entry.parent_id IS NOT NULL
+
+            UNION
+
+            SELECT parent.id
+            FROM affected_folders affected
+            JOIN files current_folder
+                ON current_folder.id = affected.folder_id
+                AND current_folder.owner_id = p_owner_id
+                AND current_folder.is_directory = TRUE
+            JOIN files parent
+                ON parent.id = current_folder.parent_id
+                AND parent.owner_id = p_owner_id
+                AND parent.is_directory = TRUE
+        )
+        SELECT folder_id
+        FROM affected_folders
+        ORDER BY folder_id
+    LOOP
+        PERFORM 1
+        FROM files
+        WHERE id = affected_folder.folder_id
+            AND owner_id = p_owner_id
+            AND is_directory = TRUE
+        FOR UPDATE;
+    END LOOP;
+
+    WITH RECURSIVE affected_folders(folder_id) AS (
+        SELECT file_entry.parent_id
+        FROM upload_batch_files batch_file
+        JOIN files file_entry ON file_entry.id = batch_file.file_id
+        WHERE batch_file.batch_id = p_batch_id
+            AND file_entry.owner_id = p_owner_id
+            AND file_entry.parent_id IS NOT NULL
+
+        UNION
+
+        SELECT parent.id
+        FROM affected_folders affected
+        JOIN files current_folder
+            ON current_folder.id = affected.folder_id
+            AND current_folder.owner_id = p_owner_id
+            AND current_folder.is_directory = TRUE
+        JOIN files parent
+            ON parent.id = current_folder.parent_id
+            AND parent.owner_id = p_owner_id
+            AND parent.is_directory = TRUE
+    ),
+    folder_tree(folder_id, descendant_id, descendant_is_directory) AS (
+        SELECT affected.folder_id, child.id, child.is_directory
+        FROM affected_folders affected
+        JOIN files child
+            ON child.parent_id = affected.folder_id
+            AND child.owner_id = p_owner_id
+
+        UNION ALL
+
+        SELECT tree.folder_id, nested.id, nested.is_directory
+        FROM folder_tree tree
+        JOIN files nested
+            ON nested.parent_id = tree.descendant_id
+            AND nested.owner_id = p_owner_id
+        WHERE tree.descendant_is_directory = TRUE
+    ),
+    folder_totals AS (
+        SELECT tree.folder_id,
+               COALESCE(SUM(descendant.size) FILTER (WHERE tree.descendant_is_directory = FALSE), 0)::BIGINT AS total_size
+        FROM folder_tree tree
+        JOIN files descendant ON descendant.id = tree.descendant_id
+        GROUP BY tree.folder_id
+    )
+    UPDATE files directory
+    SET size = COALESCE(folder_totals.total_size, 0)
+    FROM affected_folders affected
+    LEFT JOIN folder_totals ON folder_totals.folder_id = affected.folder_id
+    WHERE directory.id = affected.folder_id
+        AND directory.owner_id = p_owner_id
+        AND directory.is_directory = TRUE;
+
+    DELETE FROM upload_batch_files
+    WHERE batch_id = p_batch_id;
+
+    UPDATE upload_batches
+    SET finalized_at = CURRENT_TIMESTAMP
+    WHERE id = p_batch_id AND owner_id = p_owner_id;
+
+    RETURN TRUE;
+END;
+$$ LANGUAGE plpgsql;
+
 
 ----------------------------------------------------------------------------------------------------------------
 -- TRIGGERS

@@ -29,7 +29,7 @@ public class Main {
 
         FileRepository fileRepository = new FileRepository(database);
         
-        FileService fileService = new FileService(fileRepository, userRepository);
+        FileService fileService = new FileService(fileRepository, userRepository, config);
 
         AuthService authService = new AuthService(userRepository);
 

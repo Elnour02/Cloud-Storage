@@ -223,6 +223,87 @@ body {
     background-color: rgba(0, 0, 0, 0.65);
 }
 
+.upload-progress-dialog {
+    box-sizing: border-box;
+    width: min(460px, calc(100% - 32px));
+    overflow-x: hidden;
+    padding: 24px;
+    color: #fff;
+    background-color: #151515;
+    border: 1px solid #2355c9;
+    border-radius: 12px;
+    box-shadow: 0 0 24px rgba(0, 0, 0, 0.75);
+}
+
+.upload-progress-dialog::backdrop {
+    background-color: rgba(0, 0, 0, 0.65);
+}
+
+.upload-progress-dialog h2 {
+    margin: 0 0 16px;
+    font-size: 20px;
+}
+
+.upload-progress {
+    display: block;
+    width: 100%;
+    height: 12px;
+    accent-color: #048acd;
+}
+
+.upload-progress[hidden],
+.upload-progress-value[hidden],
+.upload-error[hidden],
+.upload-progress-actions button[hidden] {
+    display: none;
+}
+
+.upload-progress-value {
+    display: block;
+    margin-top: 6px;
+    color: #ccc;
+    font-size: 14px;
+    text-align: right;
+}
+
+.upload-error {
+    margin: 12px 0 0;
+    color: #ff4d4f;
+    overflow-wrap: anywhere;
+}
+
+.upload-progress-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 24px;
+}
+
+.upload-progress-actions button {
+    min-height: 36px;
+    padding: 0 14px;
+    color: #fff;
+    font: inherit;
+    background-color: #333;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.upload-progress-actions button:hover {
+    background-color: #444;
+}
+
+.upload-progress-actions .upload-done-button {
+    color: #000;
+    font-weight: 600;
+    background-color: #048acd;
+}
+
+.upload-progress-actions .upload-done-button:hover {
+    background-color: #25a4e4;
+}
+
 .create-folder-dialog h2 {
     margin: 0 0 24px;
     font-size: 20px;
@@ -406,7 +487,8 @@ body {
 }
 
 .file-list-header,
-.file-row {
+.file-row,
+.directory-summary {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(150px, 220px) minmax(80px, 120px);
     align-items: center;
@@ -453,6 +535,14 @@ body {
 
 .file-row:last-child {
     border-bottom: 1px solid #303030;
+}
+
+.directory-summary {
+    min-height: 50px;
+    flex: 0 0 50px;
+    color: #aaa;
+    font-size: 14px;
+    border-top: 1px solid #303030;
 }
 
 .file-row:hover {
@@ -565,19 +655,22 @@ body {
 
 @media (max-width: 640px) {
     .file-list-header,
-    .file-row {
+    .file-row,
+    .directory-summary {
         grid-template-columns: minmax(0, 1fr) minmax(74px, auto);
         column-gap: 12px;
         padding: 0 12px;
     }
 
     .file-list-header > :nth-child(2),
-    .file-row > :nth-child(2) {
+    .file-row > :nth-child(2),
+    .directory-summary > :nth-child(2) {
         display: none;
     }
 
     .file-list-header > :last-child,
-    .file-row > :last-child {
+    .file-row > :last-child,
+    .directory-summary > :last-child {
         text-align: right;
     }
 }

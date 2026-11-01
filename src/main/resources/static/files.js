@@ -7,6 +7,15 @@ const userAvatar = document.querySelector(".user-avatar");
 const newButton = document.querySelector(".new-button");
 const newMenu = document.querySelector(".new-menu");
 const newFolderButton = document.querySelector(".new-folder-option");
+const uploadFilesButton = document.querySelector(".upload-files-option");
+const uploadFolderButton = document.querySelector(".upload-folder-option");
+const uploadFilesInput = document.querySelector(".upload-files-input");
+const uploadFolderInput = document.querySelector(".upload-folder-input");
+const uploadProgressDialog = document.querySelector(".upload-progress-dialog");
+const uploadProgress = document.querySelector(".upload-progress");
+const uploadProgressValue = document.querySelector(".upload-progress-value");
+const uploadError = document.querySelector(".upload-error");
+const uploadDoneButton = document.querySelector(".upload-done-button");
 const createFolderDialog = document.querySelector(".create-folder-dialog");
 const createFolderForm = document.querySelector(".create-folder-form");
 const folderNameInput = document.querySelector(".folder-name-input");
@@ -26,6 +35,15 @@ if (
     !(newButton instanceof HTMLButtonElement) ||
     !(newMenu instanceof HTMLElement) ||
     !(newFolderButton instanceof HTMLButtonElement) ||
+    !(uploadFilesButton instanceof HTMLButtonElement) ||
+    !(uploadFolderButton instanceof HTMLButtonElement) ||
+    !(uploadFilesInput instanceof HTMLInputElement) ||
+    !(uploadFolderInput instanceof HTMLInputElement) ||
+    !(uploadProgressDialog instanceof HTMLDialogElement) ||
+    !(uploadProgress instanceof HTMLProgressElement) ||
+    !(uploadProgressValue instanceof HTMLOutputElement) ||
+    !(uploadError instanceof HTMLParagraphElement) ||
+    !(uploadDoneButton instanceof HTMLButtonElement) ||
     !(createFolderDialog instanceof HTMLDialogElement) ||
     !(createFolderForm instanceof HTMLFormElement) ||
     !(folderNameInput instanceof HTMLInputElement) ||
@@ -82,6 +100,168 @@ newFolderButton.addEventListener("click", () => {
     clearFolderError();
     createFolderDialog.showModal();
     folderNameInput.focus();
+});
+
+function openUploadPicker(input) {
+    setNewMenuOpen(false);
+    input.value = "";
+    input.click();
+}
+
+uploadFilesButton.addEventListener("click", () => {
+    openUploadPicker(uploadFilesInput);
+});
+
+uploadFolderButton.addEventListener("click", () => {
+    openUploadPicker(uploadFolderInput);
+});
+
+let isUploading = false;
+
+function showUploadDialog(input) {
+    const files = Array.from(input.files ?? []);
+    if (files.length === 0)
+        return;
+    isUploading = false;
+    isUploading = false;
+    uploadProgress.max = files.length;
+    uploadProgress.value = 0;
+    uploadProgress.hidden = false;
+    uploadProgressValue.value = `0 of ${files.length} files uploaded`;
+    uploadProgressValue.hidden = false;
+    uploadError.textContent = "";
+    uploadError.hidden = true;
+    uploadDoneButton.hidden = true;
+    uploadProgressDialog.showModal();
+    startUpload(input, files);
+}
+
+uploadFilesInput.addEventListener("change", () => {
+    showUploadDialog(uploadFilesInput);
+});
+
+uploadFolderInput.addEventListener("change", () => {
+    showUploadDialog(uploadFolderInput);
+});
+
+class UploadRequestError extends Error {
+    constructor(message, status) {
+        super(message);
+        this.status = status;
+    }
+}
+
+async function createUploadBatch() {
+    const response = await fetch("/api/files/upload-batch", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: "{}"
+    });
+    if (!response.ok)
+        throw new UploadRequestError(await response.text() || `Unable to start upload (status ${response.status})`, response.status);
+
+    const batchId = (await response.text()).trim();
+    if (!batchId)
+        throw new Error("The server returned an empty upload batch ID");
+    return batchId;
+}
+
+async function finalizeUploadBatch(batchId) {
+    const response = await fetch("/api/files/upload-batch/finalize", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ batchId })
+    });
+    if (!response.ok)
+        throw new UploadRequestError(await response.text() || `Unable to finalize upload (status ${response.status})`, response.status);
+}
+
+function uploadFile(file, relativePath, destinationFolderId, batchId) {
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open("POST", "/api/files/upload");
+        request.setRequestHeader("X-Upload-Path", encodeURIComponent(relativePath));
+        request.setRequestHeader("X-Upload-Parent-Id", destinationFolderId);
+        request.setRequestHeader("X-Upload-Batch-Id", batchId);
+        request.addEventListener("load", () => {
+            if (request.status >= 200 && request.status < 300)
+                resolve();
+            else
+                reject(new UploadRequestError(request.responseText || `Upload failed with status ${request.status}`, request.status));
+        });
+        request.addEventListener("error", () => reject(new Error("Network error while uploading file")));
+        request.addEventListener("abort", () => reject(new Error("Upload was interrupted")));
+        request.send(file);
+    });
+}
+
+async function startUpload(input, files) {
+    if (isUploading)
+        return;
+
+    const destinationFolderId = currentPathSegments.at(-1)?.id ?? "";
+    let uploadedCount = 0;
+    let batchId = null;
+
+    isUploading = true;
+
+    try {
+        batchId = await createUploadBatch();
+        for (const file of files) {
+            await uploadFile(file, file.webkitRelativePath || file.name, destinationFolderId, batchId);
+            uploadedCount += 1;
+            uploadProgress.value = uploadedCount;
+            uploadProgressValue.value =
+                `${uploadedCount} of ${files.length} ${files.length === 1 ? "file" : "files"} uploaded`;
+        }
+    }
+    catch (error) {
+        if (error instanceof UploadRequestError && error.status === 401) {
+            window.location.href = "/";
+        }
+        else {
+            console.error("Unable to upload files:", error);
+            uploadError.textContent = error instanceof Error ? error.message : "Unable to upload files";
+            uploadError.hidden = false;
+        }
+    }
+    finally {
+        if (batchId) {
+            try {
+                await finalizeUploadBatch(batchId);
+            }
+            catch (error) {
+                if (error instanceof UploadRequestError && error.status === 401) {
+                    window.location.href = "/";
+                }
+                else {
+                    console.error("Unable to finalize upload batch:", error);
+                    const message = error instanceof Error ? error.message : "Unable to finalize upload";
+                    uploadError.textContent = uploadError.hidden ? message : `${uploadError.textContent}. ${message}`;
+                    uploadError.hidden = false;
+                }
+            }
+        }
+
+        isUploading = false;
+        input.value = "";
+        uploadDoneButton.hidden = false;
+        if (uploadedCount > 0)
+            loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath);
+    }
+}
+
+uploadDoneButton.addEventListener("click", () => {
+    uploadProgressDialog.close();
+});
+
+uploadProgressDialog.addEventListener("cancel", (event) => {
+    if (isUploading)
+        event.preventDefault();
 });
 
 folderNameInput.addEventListener("input", () => {

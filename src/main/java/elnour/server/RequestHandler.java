@@ -1,14 +1,17 @@
 package elnour.server;
 
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.UUID;
 
 import org.json.simple.JSONObject;
 import org.json.simple.JSONValue;
@@ -77,13 +80,11 @@ public class RequestHandler {
 
             for (String reqLine : request)
                 System.out.println(reqLine);
-
-            String sessionId = getCookieValue(request);
             
             if (requestMethod.equalsIgnoreCase("GET"))
-                handleGet(os, path, sessionId);
+                handleGet(os, path, request);
             else if (requestMethod.equalsIgnoreCase("POST"))
-                handlePost(is, os, path, contentLength, sessionId);
+                handlePost(is, os, path, contentLength, request);
         }
         catch (IOException e) {
             System.err.println("Handle Request Error: " + e);
@@ -148,11 +149,29 @@ public class RequestHandler {
         return parseFolderId(path.substring(lastSlash + 1));
     }
 
+    private String getHeaderValue(ArrayList<String> request, String name) {
+        String prefix = name + ":";
+        for (String line : request) {
+            if (line.regionMatches(true, 0, prefix, 0, prefix.length()))
+                return line.substring(prefix.length()).trim();
+        }
+        return null;
+    }
+
+    private UUID parseUploadBatchId(String value) {
+        try {
+            return UUID.fromString(value);
+        }
+        catch (IllegalArgumentException | NullPointerException e) {
+            return null;
+        }
+    }
+
     @SuppressWarnings("unchecked")
-	private void handleGet(OutputStream os, String path, String sessionId) {
+	private void handleGet(OutputStream os, String path, ArrayList<String> request) {
         boolean validSession;
         try {
-            validSession = sessionServ.validateSession(sessionId);
+            validSession = sessionServ.validateSession(getCookieValue(request));
         }
         catch (java.sql.SQLException e) {
             System.err.println("Load session error: " + e);
@@ -187,7 +206,7 @@ public class RequestHandler {
 
             String username;
             try {
-                username = sessionServ.getUsername(sessionId);
+                username = sessionServ.getUsername(getCookieValue(request));
             }
             catch (SQLException e) {
                 System.err.println("Get username from session error: " + e);
@@ -208,7 +227,7 @@ public class RequestHandler {
 
             String username;
             try {
-                username = sessionServ.getUsername(sessionId);
+                username = sessionServ.getUsername(getCookieValue(request));
             }
             catch (SQLException e) {
                 System.err.println("Get username from session error: " + e);
@@ -257,20 +276,35 @@ public class RequestHandler {
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
     }
 
-    private void handlePost(InputStream is, OutputStream os, String path, int contentLength, String sessionId) throws IOException {
-        byte[] payloadBytes = is.readNBytes(contentLength);
-
-        if (payloadBytes.length != contentLength) {
-            responseServ.sendTextResponse(os, "400 Bad Request", "Incomplete request body", "text/plain");
+    private void handlePost(InputStream is, OutputStream os, String path, int contentLength, ArrayList<String> request) throws IOException {
+        if (contentLength < 0) {
+            responseServ.sendTextResponse(os, "400 Bad Request", "Invalid content length", "text/plain");
             return;
         }
 
-        String payload = new String(payloadBytes, StandardCharsets.UTF_8);
-        Object parsedPayload = JSONValue.parse(payload);
+        Object parsedPayload = null;
+        JSONObject jsonObject = null;
+        if (!path.equals("/api/files/upload")) {
+            byte[] payloadBytes = is.readNBytes(contentLength);
+            if (payloadBytes.length != contentLength) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Incomplete request body", "text/plain");
+                return;
+            }
+
+            String payload = new String(payloadBytes, StandardCharsets.UTF_8);
+            parsedPayload = JSONValue.parse(payload);
+
+            if (!(parsedPayload instanceof JSONObject)) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
+                return;
+            }
+
+            jsonObject = (JSONObject) parsedPayload;
+        }
 
         boolean validSession;
         try {
-            validSession = sessionServ.validateSession(sessionId);
+            validSession = sessionServ.validateSession(getCookieValue(request));
         }
         catch (java.sql.SQLException e) {
             System.err.println("Load session error: " + e);
@@ -281,11 +315,6 @@ public class RequestHandler {
         if (path.equals("/api/files/create")) {
             if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
-                return;
-            }
-
-            if (!(parsedPayload instanceof JSONObject jsonObject)) {
-                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
                 return;
             }
 
@@ -303,7 +332,7 @@ public class RequestHandler {
 
             String username;
             try {
-                username = sessionServ.getUsername(sessionId);
+                username = sessionServ.getUsername(getCookieValue(request));
             }
             catch (SQLException e) {
                 System.err.println("Get username from session error: " + e);
@@ -344,18 +373,135 @@ public class RequestHandler {
             }
         }
 
-        else if (path.equals("/api/auth/login") || path.equals("/api/auth/register")) {
-            boolean isRegistration = path.equals("/api/auth/register");
-
-            if (!(parsedPayload instanceof JSONObject jsonObject)) {
-                responseServ.sendTextResponse(
-                        os,
-                        isRegistration ? "400 Bad Request" : "401 Unauthorized",
-                        isRegistration ? "Bad Request" : "Username and/or password is incorrect",
-                        "text/plain"
-                );
+        else if (path.equals("/api/files/upload-batch")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
                 return;
             }
+
+            String username;
+            try {
+                username = sessionServ.getUsername(getCookieValue(request));
+                UUID batchId = fileServ.createUploadBatch(username);
+                if (batchId == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "User not found", "text/plain");
+                    return;
+                }
+                responseServ.sendTextResponse(os, "201 Created", batchId.toString(), "text/plain");
+            }
+            catch (SQLException e) {
+                System.err.println("Create upload batch error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to start upload", "text/plain");
+            }
+        }
+
+        else if (path.equals("/api/files/upload-batch/finalize")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            String batchIdValue = jsonObject.get("batchId") instanceof String value ? value : null;
+            UUID batchId = parseUploadBatchId(batchIdValue);
+            if (batchId == null) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid upload batch", "text/plain");
+                return;
+            }
+
+            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+                if (!fileServ.finalizeUploadBatch(username, batchId)) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "Upload batch not found", "text/plain");
+                    return;
+                }
+                responseServ.sendTextResponse(os, "200 OK", "Finalized", "text/plain");
+            }
+            catch (SQLException e) {
+                System.err.println("Finalize upload batch error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to finalize upload", "text/plain");
+            }
+        }
+
+        else if (path.equals("/api/files/upload")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            if (contentLength > config.getMaxUploadFileSize()) {
+                responseServ.sendTextResponse(os, "413 Content Too Large", "File exceeds the configured upload size limit", "text/plain");
+                return;
+            }
+
+            UUID batchId = parseUploadBatchId(getHeaderValue(request, "X-Upload-Batch-Id"));
+            if (batchId == null) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid upload batch", "text/plain");
+                return;
+            }
+
+            String encodedPath = getHeaderValue(request, "X-Upload-Path");
+            String relativePath;
+            try {
+                relativePath = encodedPath == null ? null : URLDecoder.decode(encodedPath, StandardCharsets.UTF_8);
+            }
+            catch (IllegalArgumentException e) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid upload path", "text/plain");
+                return;
+            }
+
+            String parentIdValue = getHeaderValue(request, "X-Upload-Parent-Id");
+            Long parentId = parentIdValue == null || parentIdValue.isEmpty() ? null : parseFolderId(parentIdValue);
+            if (parentIdValue != null && !parentIdValue.isEmpty() && parentId == null) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid destination folder", "text/plain");
+                return;
+            }
+
+            String username;
+            try {
+                username = sessionServ.getUsername(getCookieValue(request));
+            }
+            catch (SQLException e) {
+                System.err.println("Get username from session error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to get username", "text/plain");
+                return;
+            }
+
+            String mimeType = getHeaderValue(request, "Content-Type");
+            try {
+                FileService.UploadResult result = fileServ.uploadFile(username, batchId, parentId, relativePath, is, contentLength, mimeType);
+                switch (result) {
+                    case UPLOADED:
+                        responseServ.sendTextResponse(os, "201 Created", "Uploaded", "text/plain");
+                        break;
+                    case INVALID_BATCH:
+                        responseServ.sendTextResponse(os, "409 Conflict", "Upload batch is not active", "text/plain");
+                        break;
+                    case INVALID_PATH:
+                        responseServ.sendTextResponse(os, "400 Bad Request", "Invalid upload path or file size", "text/plain");
+                        break;
+                    case PARENT_NOT_FOUND:
+                        responseServ.sendTextResponse(os, "404 Not Found", "Destination folder not found", "text/plain");
+                        break;
+                    case ALREADY_EXISTS:
+                        responseServ.sendTextResponse(os, "409 Conflict", "A file or folder with that name already exists", "text/plain");
+                        break;
+                }
+            }
+            catch (EOFException e) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Incomplete upload request body", "text/plain");
+            }
+            catch (SQLException e) {
+                System.err.println("Upload file database error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to upload file", "text/plain");
+            }
+            catch (IOException e) {
+                System.err.println("Upload file storage error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to store uploaded file", "text/plain");
+            }
+        }
+
+        else if (path.equals("/api/auth/login") || path.equals("/api/auth/register")) {
+            boolean isRegistration = path.equals("/api/auth/register");
 
             String username = jsonObject.get("username") instanceof String value ? value : null;
             String password = jsonObject.get("password") instanceof String value ? value : null;
