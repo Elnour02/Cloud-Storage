@@ -112,34 +112,19 @@ CREATE TABLE sessions (
 -- FUNCTIONS
 ----------------------------------------------------------------------------------------------------------------
 
-CREATE OR REPLACE FUNCTION finalize_upload_batch(p_batch_id UUID, p_owner_id BIGINT)
-RETURNS BOOLEAN AS $$
+CREATE OR REPLACE FUNCTION recalculate_folder_sizes(p_owner_id BIGINT, p_folder_ids BIGINT[])
+RETURNS VOID AS $$
 DECLARE
-    batch_finalized_at TIMESTAMPTZ;
     affected_folder RECORD;
 BEGIN
-    SELECT finalized_at
-    INTO batch_finalized_at
-    FROM upload_batches
-    WHERE id = p_batch_id AND owner_id = p_owner_id
-    FOR UPDATE;
-
-    IF NOT FOUND THEN
-        RETURN FALSE;
-    END IF;
-
-    IF batch_finalized_at IS NOT NULL THEN
-        RETURN TRUE;
-    END IF;
-
     FOR affected_folder IN
         WITH RECURSIVE affected_folders(folder_id) AS (
-            SELECT file_entry.parent_id
-            FROM upload_batch_files batch_file
-            JOIN files file_entry ON file_entry.id = batch_file.file_id
-            WHERE batch_file.batch_id = p_batch_id
-                AND file_entry.owner_id = p_owner_id
-                AND file_entry.parent_id IS NOT NULL
+            SELECT requested.folder_id
+            FROM unnest(COALESCE(p_folder_ids, ARRAY[]::BIGINT[])) AS requested(folder_id)
+            JOIN files directory
+                ON directory.id = requested.folder_id
+                AND directory.owner_id = p_owner_id
+                AND directory.is_directory = TRUE
 
             UNION
 
@@ -167,12 +152,12 @@ BEGIN
     END LOOP;
 
     WITH RECURSIVE affected_folders(folder_id) AS (
-        SELECT file_entry.parent_id
-        FROM upload_batch_files batch_file
-        JOIN files file_entry ON file_entry.id = batch_file.file_id
-        WHERE batch_file.batch_id = p_batch_id
-            AND file_entry.owner_id = p_owner_id
-            AND file_entry.parent_id IS NOT NULL
+        SELECT requested.folder_id
+        FROM unnest(COALESCE(p_folder_ids, ARRAY[]::BIGINT[])) AS requested(folder_id)
+        JOIN files directory
+            ON directory.id = requested.folder_id
+            AND directory.owner_id = p_owner_id
+            AND directory.is_directory = TRUE
 
         UNION
 
@@ -217,6 +202,38 @@ BEGIN
     WHERE directory.id = affected.folder_id
         AND directory.owner_id = p_owner_id
         AND directory.is_directory = TRUE;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION finalize_upload_batch(p_batch_id UUID, p_owner_id BIGINT)
+RETURNS BOOLEAN AS $$
+DECLARE
+    batch_finalized_at TIMESTAMPTZ;
+    affected_folder_ids BIGINT[];
+BEGIN
+    SELECT finalized_at
+    INTO batch_finalized_at
+    FROM upload_batches
+    WHERE id = p_batch_id AND owner_id = p_owner_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    IF batch_finalized_at IS NOT NULL THEN
+        RETURN TRUE;
+    END IF;
+
+    SELECT array_agg(DISTINCT file_entry.parent_id)
+    INTO affected_folder_ids
+    FROM upload_batch_files batch_file
+    JOIN files file_entry ON file_entry.id = batch_file.file_id
+    WHERE batch_file.batch_id = p_batch_id
+        AND file_entry.owner_id = p_owner_id
+        AND file_entry.parent_id IS NOT NULL;
+
+    PERFORM recalculate_folder_sizes(p_owner_id, affected_folder_ids);
 
     DELETE FROM upload_batch_files
     WHERE batch_id = p_batch_id;
