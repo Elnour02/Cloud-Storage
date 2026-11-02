@@ -317,9 +317,27 @@ createFolderForm.addEventListener("submit", async (event) => {
 document.addEventListener("click", (event) => {
     if (event.target instanceof Node && !newButton.parentElement?.contains(event.target))
         setNewMenuOpen(false);
+
+    const clickedActionCell = event.target instanceof Element ? event.target.closest(".file-row-action-cell") : null;
+    fileListBody.querySelectorAll(".file-row-actions-menu:not([hidden])").forEach((menu) => {
+        if (menu.parentElement !== clickedActionCell) {
+            menu.hidden = true;
+            menu.previousElementSibling?.setAttribute("aria-expanded", "false");
+        }
+    });
 });
 
 document.addEventListener("keydown", (event) => {
+    const openFileActionsMenu = fileListBody.querySelector(".file-row-actions-menu:not([hidden])");
+    if (event.key === "Escape" && openFileActionsMenu instanceof HTMLElement) {
+        openFileActionsMenu.hidden = true;
+        const actionsButton = openFileActionsMenu.previousElementSibling;
+        actionsButton?.setAttribute("aria-expanded", "false");
+        if (actionsButton instanceof HTMLButtonElement)
+            actionsButton.focus();
+        return;
+    }
+
     if (event.key === "Escape" && !newMenu.hidden) {
         setNewMenuOpen(false);
         newButton.focus();

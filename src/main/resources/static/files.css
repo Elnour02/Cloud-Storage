@@ -162,6 +162,7 @@ body {
     width: 190px;
     flex-direction: column;
     padding: 6px;
+    font-size: 16px;
     background-color: #151515;
     border: 1px solid #2355c9;
     border-radius: 8px;
@@ -490,7 +491,7 @@ body {
 .file-row,
 .directory-summary {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(150px, 220px) minmax(80px, 120px);
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 220px) minmax(80px, 120px) 32px;
     align-items: center;
     column-gap: 24px;
     padding: 0 20px;
@@ -548,6 +549,64 @@ body {
 .file-row:hover {
     cursor: pointer;
     background-color: #242424;
+}
+
+.file-row-actions {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    padding: 6px;
+    place-items: center;
+    color: #fff;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 1;
+}
+
+.file-row-action-cell {
+    position: relative;
+    display: grid;
+    place-items: center;
+}
+
+.file-row-actions-menu {
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 3;
+    left: auto;
+    width: 190px;
+}
+
+.file-row-actions-option {
+    justify-content: flex-start;
+}
+
+.file-row-actions-option.is-destructive {
+    color: #ff4d4f;
+}
+
+.file-row-actions-option.is-destructive:hover,
+.file-row-actions-option.is-destructive:focus-visible {
+    color: #ff4d4f;
+}
+
+.file-row-actions:hover,
+.file-row-actions:focus-visible {
+    color: #fff;
+    background-color: #303030;
+}
+
+.file-row-actions:focus-visible {
+    outline: 2px solid #048acd;
+    outline-offset: -2px;
+}
+
+.file-row-actions svg {
+    width: 20px;
+    height: 20px;
+    fill: currentColor;
 }
 
 .file-name {
@@ -657,7 +716,7 @@ body {
     .file-list-header,
     .file-row,
     .directory-summary {
-        grid-template-columns: minmax(0, 1fr) minmax(74px, auto);
+        grid-template-columns: minmax(0, 1fr) minmax(74px, auto) 32px;
         column-gap: 12px;
         padding: 0 12px;
     }
@@ -668,9 +727,9 @@ body {
         display: none;
     }
 
-    .file-list-header > :last-child,
-    .file-row > :last-child,
-    .directory-summary > :last-child {
+    .file-list-header > :nth-child(3),
+    .file-row > :nth-child(3),
+    .directory-summary > :nth-child(3) {
         text-align: right;
     }
 }
