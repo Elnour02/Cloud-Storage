@@ -69,10 +69,10 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
     const actionsIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     actionsIcon.setAttribute("viewBox", "0 0 24 24");
     actionsIcon.setAttribute("aria-hidden", "true");
-    for (const y of [5, 12, 19]) {
+    for (const x of [5, 12, 19]) {
         const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        dot.setAttribute("cx", "12");
-        dot.setAttribute("cy", String(y));
+        dot.setAttribute("cx", String(x));
+        dot.setAttribute("cy", "12");
         dot.setAttribute("r", "1.5");
         actionsIcon.append(dot);
     }
@@ -109,6 +109,8 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
             actionsMenu.hidden = true;
             actionsButton.setAttribute("aria-expanded", "false");
             actionsButton.focus();
+            if (label === "Download")
+                window.location.assign(`/api/files/${encodeURIComponent(file.id)}/download`);
         });
         actionsMenu.append(option);
     }
@@ -120,6 +122,13 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
             menu.hidden = true;
             menu.previousElementSibling?.setAttribute("aria-expanded", "false");
         });
+        if (!isOpen) {
+            const rowBounds = row.getBoundingClientRect();
+            actionsMenu.classList.toggle(
+                "opens-above",
+                rowBounds.top + rowBounds.height / 2 > window.innerHeight / 2
+            );
+        }
         actionsMenu.hidden = isOpen;
         actionsButton.setAttribute("aria-expanded", String(!isOpen));
     });
@@ -194,10 +203,11 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
         const rows = files.map((file) => {
             if (
                 typeof file.name !== "string" ||
+                typeof file.id !== "string" ||
+                !/^[1-9]\d*$/.test(file.id) ||
                 typeof file.size !== "number" ||
                 typeof file.isDirectory !== "boolean" ||
-                typeof file.modifiedAt !== "string" ||
-                (file.isDirectory && (typeof file.id !== "string" || !/^[1-9]\d*$/.test(file.id)))
+                typeof file.modifiedAt !== "string"
             ) {
                 throw new Error("The file list response contained an invalid item");
             }

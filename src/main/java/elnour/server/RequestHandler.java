@@ -140,22 +140,22 @@ public class RequestHandler {
         }
     }
 
-    private Long parseFolderIdFromPath(String path) {
-        String prefix = "/api/files";
-        if (!path.startsWith(prefix + "/"))
+    private Long parseIdFromPath(String path, String suffix) {
+        String prefix = "/api/files/";
+        if (!path.startsWith(prefix))
             return null;
 
-        int lastSlash = path.lastIndexOf('/');
-        return parseFolderId(path.substring(lastSlash + 1));
-    }
-
-    private String getHeaderValue(ArrayList<String> request, String name) {
-        String prefix = name + ":";
-        for (String line : request) {
-            if (line.regionMatches(true, 0, prefix, 0, prefix.length()))
-                return line.substring(prefix.length()).trim();
+        String idPath = path.substring(prefix.length());
+        if (suffix == null) {
+            int lastSlash = idPath.lastIndexOf('/');
+            idPath = idPath.substring(lastSlash + 1);
         }
-        return null;
+        else {
+            if (!idPath.endsWith(suffix))
+                return null;
+            idPath = idPath.substring(0, idPath.length() - suffix.length());
+        }
+        return parseFolderId(idPath);
     }
 
     private UUID parseUploadBatchId(String value) {
@@ -165,6 +165,15 @@ public class RequestHandler {
         catch (IllegalArgumentException | NullPointerException e) {
             return null;
         }
+    }
+
+    private String getHeaderValue(ArrayList<String> request, String name) {
+        String prefix = name + ":";
+        for (String line : request) {
+            if (line.regionMatches(true, 0, prefix, 0, prefix.length()))
+                return line.substring(prefix.length()).trim();
+        }
+        return null;
     }
 
     @SuppressWarnings("unchecked")
@@ -235,8 +244,39 @@ public class RequestHandler {
                 return;
             }
 
+            if (path.endsWith("/download")) {
+                Long fileId = parseIdFromPath(path, "/download");
+                if (fileId == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
+                    return;
+                }
+                
+                FileService.Download download;
+                try {
+                    download = fileServ.createDownload(username, fileId);
+                }
+                catch (java.io.IOException | java.sql.SQLException e) {
+                    System.err.println("Create file download error: " + e);
+                    responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to download file", "text/plain");
+                    return;
+                }
+
+                if (download == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
+                    return;
+                }
+                
+                try (download) {
+                    responseServ.sendDownloadResponse(os, download.path(), download.fileName(), download.contentType());
+                }
+                catch (java.io.IOException e) {
+                    System.err.println("Clean up file download error: " + e);
+                }
+                return;
+            }
+            
             try {
-                Long folderId = path.equals("/api/files") || path.equals("/api/files/") ? fileServ.getRootFolderId(username) : parseFolderIdFromPath(path);
+                Long folderId = path.equals("/api/files") || path.equals("/api/files/") ? fileServ.getRootFolderId(username) : parseIdFromPath(path, null);
                 if (folderId == null) {
                     responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
                     return;
@@ -473,15 +513,19 @@ public class RequestHandler {
                     case UPLOADED:
                         responseServ.sendTextResponse(os, "201 Created", "Uploaded", "text/plain");
                         break;
+
                     case INVALID_BATCH:
                         responseServ.sendTextResponse(os, "409 Conflict", "Upload batch is not active", "text/plain");
                         break;
+
                     case INVALID_PATH:
                         responseServ.sendTextResponse(os, "400 Bad Request", "Invalid upload path or file size", "text/plain");
                         break;
+
                     case PARENT_NOT_FOUND:
                         responseServ.sendTextResponse(os, "404 Not Found", "Destination folder not found", "text/plain");
                         break;
+
                     case ALREADY_EXISTS:
                         responseServ.sendTextResponse(os, "409 Conflict", "A file or folder with that name already exists", "text/plain");
                         break;
@@ -527,6 +571,11 @@ public class RequestHandler {
                     catch (java.sql.SQLException e) {
                         System.err.println("Create session error: " + e);
                         responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create new session", "text/plain");
+                        break;
+                    }
+
+                    if (newSessionId == null) {
+                        responseServ.sendTextResponse(os, "404 Not Found", "Session not found", "text/plain");
                         break;
                     }
 

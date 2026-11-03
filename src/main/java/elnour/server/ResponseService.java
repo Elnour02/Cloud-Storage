@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class ResponseService {
 
@@ -77,6 +79,27 @@ public class ResponseService {
         }
     }
 
+    public void sendDownloadResponse(OutputStream os, Path filePath, String fileName, String contentType) {
+        try (InputStream input = Files.newInputStream(filePath)) {
+            long contentLength = Files.size(filePath);
+            String response =
+                    "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Disposition: attachment; filename*=UTF-8''" + encodeHeaderFilename(fileName) + "\r\n"
+                    + "Content-Length: " + contentLength + "\r\n"
+                    + "X-Content-Type-Options: nosniff\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            input.transferTo(os);
+            os.flush();
+        }
+        catch (IOException e) {
+            System.err.println("Send file download error: " + e);
+        }
+    }
+
     public void sendRedirect(OutputStream os, String location) {
         try {
             String response =
@@ -92,6 +115,25 @@ public class ResponseService {
         catch (IOException e) {
             System.err.println("Send redirect error: " + e);
         }
+    }
+
+    private String encodeHeaderFilename(String fileName) {
+        StringBuilder encoded = new StringBuilder();
+        for (byte value : fileName.getBytes(StandardCharsets.UTF_8)) {
+            int unsignedValue = value & 0xff;
+            if ((unsignedValue >= 'a' && unsignedValue <= 'z')
+                    || (unsignedValue >= 'A' && unsignedValue <= 'Z')
+                    || (unsignedValue >= '0' && unsignedValue <= '9')
+                    || "!#$&+-.^_`|~".indexOf(unsignedValue) >= 0) {
+                encoded.append((char) unsignedValue);
+            }
+            else {
+                encoded.append('%');
+                encoded.append("0123456789ABCDEF".charAt(unsignedValue >>> 4));
+                encoded.append("0123456789ABCDEF".charAt(unsignedValue & 0x0f));
+            }
+        }
+        return encoded.toString();
     }
     
 }

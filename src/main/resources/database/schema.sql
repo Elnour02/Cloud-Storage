@@ -46,36 +46,6 @@ CREATE TABLE files (
         CHECK (parent_id IS NOT NULL OR is_directory = TRUE)
 );
 
-CREATE TABLE upload_batches (
-    id UUID PRIMARY KEY,
-    owner_id BIGINT NOT NULL,
-    finalized_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT fk_upload_batches_owner
-        FOREIGN KEY (owner_id)
-        REFERENCES users(id)
-        ON DELETE CASCADE
-);
-
-CREATE TABLE upload_batch_files (
-    batch_id UUID NOT NULL,
-    file_id BIGINT NOT NULL,
-
-    CONSTRAINT pk_upload_batch_files
-        PRIMARY KEY (batch_id, file_id),
-
-    CONSTRAINT fk_upload_batch_files_batch
-        FOREIGN KEY (batch_id)
-        REFERENCES upload_batches(id)
-        ON DELETE CASCADE,
-
-    CONSTRAINT fk_upload_batch_files_file
-        FOREIGN KEY (file_id)
-        REFERENCES files(id)
-        ON DELETE CASCADE
-);
-
 CREATE TABLE permissions (
     id BIGSERIAL PRIMARY KEY,
     file_id BIGINT NOT NULL,
@@ -108,9 +78,77 @@ CREATE TABLE sessions (
         ON DELETE CASCADE
 );
 
+CREATE TABLE upload_batches (
+    id UUID PRIMARY KEY,
+    owner_id BIGINT NOT NULL,
+    finalized_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_upload_batches_owner
+        FOREIGN KEY (owner_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE upload_batch_files (
+    batch_id UUID NOT NULL,
+    file_id BIGINT NOT NULL,
+
+    CONSTRAINT pk_upload_batch_files
+        PRIMARY KEY (batch_id, file_id),
+
+    CONSTRAINT fk_upload_batch_files_batch
+        FOREIGN KEY (batch_id)
+        REFERENCES upload_batches(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_upload_batch_files_file
+        FOREIGN KEY (file_id)
+        REFERENCES files(id)
+        ON DELETE CASCADE
+);
+
 ----------------------------------------------------------------------------------------------------------------
 -- FUNCTIONS
 ----------------------------------------------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION get_download_tree(p_file_id BIGINT, p_owner_id BIGINT)
+RETURNS TABLE (
+    relative_path TEXT,
+    storage_key TEXT,
+    mime_type VARCHAR(255),
+    is_directory BOOLEAN
+) AS $$
+    WITH RECURSIVE file_tree AS (
+        SELECT id,
+               name::TEXT AS relative_path,
+               storage_key,
+               mime_type,
+               is_directory,
+               ARRAY[id] AS visited_ids
+        FROM files
+        WHERE id = p_file_id AND owner_id = p_owner_id
+
+        UNION ALL
+
+        SELECT child.id,
+               file_tree.relative_path || '/' || child.name,
+               child.storage_key,
+               child.mime_type,
+               child.is_directory,
+               file_tree.visited_ids || child.id
+        FROM files child
+        JOIN file_tree ON child.parent_id = file_tree.id AND child.owner_id = p_owner_id
+        WHERE file_tree.is_directory = TRUE
+          AND NOT child.id = ANY(file_tree.visited_ids)
+    )
+    SELECT file_tree.relative_path,
+           file_tree.storage_key,
+           file_tree.mime_type,
+           file_tree.is_directory
+    FROM file_tree
+    ORDER BY file_tree.relative_path;
+$$ LANGUAGE SQL STABLE;
 
 CREATE OR REPLACE FUNCTION recalculate_folder_sizes(p_owner_id BIGINT, p_folder_ids BIGINT[])
 RETURNS VOID AS $$

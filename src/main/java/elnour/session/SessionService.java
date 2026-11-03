@@ -39,6 +39,8 @@ public class SessionService {
 
     public String createSession(String username, boolean isPersistent) throws SQLException {
         Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return null;
 
         byte[] bytes = new byte[32];
         secureRand.nextBytes(bytes);

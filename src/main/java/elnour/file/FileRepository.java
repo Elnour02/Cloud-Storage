@@ -13,6 +13,8 @@ import elnour.database.Database;
 
 public class FileRepository {
 
+    public record DownloadEntry(String relativePath, String storageKey, String mimeType, boolean directory) {}
+
     public enum UploadResult {
         UPLOADED,
         BATCH_NOT_ACTIVE,
@@ -66,6 +68,29 @@ public class FileRepository {
 
                     return folderFound ? files : null;
                 }
+            }
+        }
+    }
+
+    public List<DownloadEntry> getDownloadTree(long userId, long fileId) throws SQLException {
+        String sql = "SELECT relative_path, storage_key, mime_type, is_directory FROM get_download_tree(?, ?)";
+
+        try (Connection connection = database.getConnection();
+            PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, fileId);
+            statement.setLong(2, userId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<DownloadEntry> entries = new ArrayList<>();
+                while (resultSet.next()) {
+                    entries.add(new DownloadEntry(
+                            resultSet.getString("relative_path"),
+                            resultSet.getString("storage_key"),
+                            resultSet.getString("mime_type"),
+                            resultSet.getBoolean("is_directory")
+                    ));
+                }
+                return entries;
             }
         }
     }

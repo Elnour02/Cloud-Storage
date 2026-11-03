@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
@@ -14,11 +15,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import elnour.config.Config;
 import elnour.user.UserRepository;
 
 public class FileService {
+
+    public record Download(Path path, String fileName, String contentType, boolean temporary) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            if (temporary)
+                Files.deleteIfExists(path);
+        }
+    }
 
     public enum FolderCreationResult {
         CREATED,
@@ -59,9 +70,7 @@ public class FileService {
         for (File file : folderContents) {
             Map<String, Object> jsonFile = new LinkedHashMap<>();
 
-            if (file.isDirectory())
-                jsonFile.put("id", Long.toString(file.getId()));
-            
+            jsonFile.put("id", Long.toString(file.getId()));
             jsonFile.put("name", file.getName());
             jsonFile.put("size", file.getSize());
             jsonFile.put("isDirectory", file.isDirectory());
@@ -70,6 +79,96 @@ public class FileService {
         }
 
         return files;
+    }
+
+    public Download createDownload(String username, long fileId) throws SQLException, IOException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return null;
+
+        List<FileRepository.DownloadEntry> entries = fileRepo.getDownloadTree(userId, fileId);
+        if (entries.isEmpty())
+            return null;
+
+        FileRepository.DownloadEntry root = entries.get(0);
+        Path storageRoot = config.getStoragePath();
+        if (!root.directory()) {
+            Path filePath = resolveStoredFile(storageRoot, root.storageKey());
+            return new Download(filePath, root.relativePath(), getSafeMimeType(root.mimeType()), false);
+        }
+
+        String rootName = validateArchivePath(root.relativePath());
+        String archiveRootName = rootName.replace(':', '_');
+        Files.createDirectories(storageRoot);
+        Path zipPath = Files.createTempFile(storageRoot, ".download-", ".zip");
+        try {
+            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(zipPath))) {
+                for (FileRepository.DownloadEntry entry : entries) {
+                    String relativePath = validateArchivePath(entry.relativePath());
+                    relativePath = archiveRootName + relativePath.substring(rootName.length());
+                    String entryName = entry.directory() ? relativePath + "/" : relativePath;
+                    zip.putNextEntry(new ZipEntry(entryName));
+                    if (!entry.directory()) {
+                        Path filePath = resolveStoredFile(storageRoot, entry.storageKey());
+                        try (InputStream input = Files.newInputStream(filePath)) {
+                            input.transferTo(zip);
+                        }
+                    }
+                    zip.closeEntry();
+                }
+            }
+            return new Download(zipPath, root.relativePath() + ".zip", "application/zip", true);
+        }
+        catch (IOException | IllegalArgumentException e) {
+            try {
+                Files.deleteIfExists(zipPath);
+            }
+            catch (IOException cleanupError) {
+                e.addSuppressed(cleanupError);
+            }
+            throw e;
+        }
+    }
+
+    private Path resolveStoredFile(Path storageRoot, String storageKey) throws IOException {
+        if (storageKey == null || storageKey.isEmpty())
+            throw new IOException("The stored file has no storage key");
+
+        Path keyPath;
+        try {
+            keyPath = Path.of(storageKey);
+        }
+        catch (InvalidPathException e) {
+            throw new IOException("The stored file has an invalid storage key", e);
+        }
+        if (keyPath.isAbsolute() || keyPath.getNameCount() != 1)
+            throw new IOException("The stored file has an invalid storage key");
+
+        Path normalizedRoot = storageRoot.toAbsolutePath().normalize();
+        Path filePath = normalizedRoot.resolve(keyPath).normalize();
+        if (!filePath.startsWith(normalizedRoot))
+            throw new IOException("The stored file is outside the storage directory");
+
+        Path realRoot = normalizedRoot.toRealPath();
+        Path realFile = filePath.toRealPath();
+        if (!realFile.startsWith(realRoot) || !Files.isRegularFile(realFile))
+            throw new IOException("The stored file is not available");
+        return realFile;
+    }
+
+    private String validateArchivePath(String relativePath) throws IOException {
+        if (relativePath == null)
+            throw new IOException("The folder contains an invalid file name");
+        String[] segments = relativePath.split("/", -1);
+        for (String segment : segments) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..") || segment.contains("\\") || segment.chars().anyMatch(Character::isISOControl))
+                throw new IOException("The folder contains an invalid file name");
+        }
+        return String.join("/", segments);
+    }
+
+    private String getSafeMimeType(String mimeType) {
+        return mimeType != null && mimeType.matches("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+") ? mimeType : "application/octet-stream";
     }
 
     public Long getRootFolderId(String username) throws SQLException {
