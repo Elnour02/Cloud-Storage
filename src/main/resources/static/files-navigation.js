@@ -62,4 +62,8 @@ export function renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegmen
         item.append(button);
         return item;
     }));
+
+    const breadcrumbBar = breadcrumbs.parentElement;
+    if (breadcrumbBar instanceof HTMLElement)
+        breadcrumbBar.scrollLeft = breadcrumbBar.scrollWidth;
 }

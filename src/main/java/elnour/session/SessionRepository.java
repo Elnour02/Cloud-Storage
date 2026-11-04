@@ -19,10 +19,6 @@ public class SessionRepository {
         String sql = """
                 INSERT INTO sessions (session_id_hash, user_id, created_at, expires_at)
                 VALUES (?, ?, ?, ?)
-                ON CONFLICT (user_id) DO UPDATE
-                SET session_id_hash = EXCLUDED.session_id_hash,
-                    created_at = EXCLUDED.created_at,
-                    expires_at = EXCLUDED.expires_at
                 """;
 
         try (Connection connection = database.getConnection();
