@@ -215,8 +215,7 @@ async function startUpload(input, files) {
             await uploadFile(file, file.webkitRelativePath || file.name, destinationFolderId, batchId);
             uploadedCount += 1;
             uploadProgress.value = uploadedCount;
-            uploadProgressValue.value =
-                `${uploadedCount} of ${files.length} ${files.length === 1 ? "file" : "files"} uploaded`;
+            uploadProgressValue.value = `${uploadedCount} of ${files.length} ${files.length === 1 ? "file" : "files"} uploaded`;
         }
     }
     catch (error) {

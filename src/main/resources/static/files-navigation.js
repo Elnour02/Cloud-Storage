@@ -7,7 +7,7 @@ export function getPathSegmentsFromLocation() {
 
     try {
         return pathname.slice("/files/".length).split("/").map((encodedSegment) => {
-            const separatorIndex = encodedSegment.lastIndexOf("~");
+            const separatorIndex = encodedSegment.lastIndexOf("-");
             if (separatorIndex <= 0)
                 throw new Error("A folder path segment is missing its ID");
 
@@ -26,7 +26,7 @@ export function getPathSegmentsFromLocation() {
 }
 
 export function getBrowserPath(segments) {
-    return `/files${segments.map((segment) => `/${encodeURIComponent(segment.name)}~${segment.id}`).join("")}`;
+    return `/files${segments.map((segment) => `/${encodeURIComponent(segment.name)}-${segment.id}`).join("")}`;
 }
 
 export function renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath) {
