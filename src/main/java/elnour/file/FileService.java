@@ -40,7 +40,6 @@ public class FileService {
 
     public enum UploadResult {
         UPLOADED,
-        INVALID_BATCH,
         INVALID_PATH,
         PARENT_NOT_FOUND,
         ALREADY_EXISTS
@@ -202,19 +201,8 @@ public class FileService {
         }
     }
 
-    public UUID createUploadBatch(String username) throws SQLException {
-        Long userId = userRepo.getUserIdByUsername(username);
-        return userId == null ? null : fileRepo.createUploadBatch(userId);
-    }
-
-    public boolean finalizeUploadBatch(String username, UUID batchId) throws SQLException {
-        Long userId = userRepo.getUserIdByUsername(username);
-        return userId != null && fileRepo.finalizeUploadBatch(userId, batchId);
-    }
-
     public UploadResult uploadFile(
             String username,
-            UUID batchId,
             Long requestedFolderId,
             String relativePath,
             InputStream content,
@@ -270,7 +258,6 @@ public class FileService {
 
             FileRepository.UploadResult repositoryResult = fileRepo.uploadFile(
                     userId,
-                    batchId,
                     folderId,
                     directoryNames,
                     fileName,
@@ -281,7 +268,6 @@ public class FileService {
             if (repositoryResult != FileRepository.UploadResult.UPLOADED) {
                 Files.deleteIfExists(storedFile);
                 return switch (repositoryResult) {
-                    case BATCH_NOT_ACTIVE -> UploadResult.INVALID_BATCH;
                     case ALREADY_EXISTS -> UploadResult.ALREADY_EXISTS;
                     case PARENT_NOT_FOUND -> UploadResult.PARENT_NOT_FOUND;
                     case UPLOADED -> throw new IllegalStateException("Unexpected upload result");

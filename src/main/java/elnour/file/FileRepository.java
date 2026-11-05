@@ -7,7 +7,6 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 import elnour.database.Database;
 
@@ -17,7 +16,6 @@ public class FileRepository {
 
     public enum UploadResult {
         UPLOADED,
-        BATCH_NOT_ACTIVE,
         PARENT_NOT_FOUND,
         ALREADY_EXISTS
     }
@@ -114,38 +112,8 @@ public class FileRepository {
         }
     }
 
-    public UUID createUploadBatch(long userId) throws SQLException {
-        UUID batchId = UUID.randomUUID();
-        String sql = "INSERT INTO upload_batches (id, owner_id) VALUES (?, ?)";
-
-        try (Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setObject(1, batchId);
-            statement.setLong(2, userId);
-            statement.executeUpdate();
-        }
-
-        return batchId;
-    }
-
-    public boolean finalizeUploadBatch(long userId, UUID batchId) throws SQLException {
-        String sql = "SELECT finalize_upload_batch(?, ?)";
-
-        try (Connection connection = database.getConnection();
-            PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setObject(1, batchId);
-            statement.setLong(2, userId);
-
-            try (ResultSet resultSet = statement.executeQuery()) {
-                resultSet.next();
-                return resultSet.getBoolean(1);
-            }
-        }
-    }
-
     public UploadResult uploadFile(
             long userId,
-            UUID batchId,
             long folderId,
             List<String> directoryNames,
             String fileName,
@@ -157,28 +125,10 @@ public class FileRepository {
             connection.setAutoCommit(false);
 
             try {
-                String findBatchSql = """
-                        SELECT id
-                        FROM upload_batches
-                        WHERE id = ? AND owner_id = ? AND finalized_at IS NULL
-                        FOR UPDATE
-                        """;
-                try (PreparedStatement statement = connection.prepareStatement(findBatchSql)) {
-                    statement.setObject(1, batchId);
-                    statement.setLong(2, userId);
-                    try (ResultSet resultSet = statement.executeQuery()) {
-                        if (!resultSet.next()) {
-                            connection.rollback();
-                            return UploadResult.BATCH_NOT_ACTIVE;
-                        }
-                    }
-                }
-
                 String findDirectorySql = """
                         SELECT id
                         FROM files
                         WHERE id = ? AND owner_id = ? AND is_directory = TRUE
-                        FOR UPDATE
                         """;
                 long currentFolderId;
                 try (PreparedStatement statement = connection.prepareStatement(findDirectorySql)) {
@@ -229,9 +179,7 @@ public class FileRepository {
                 String insertFileSql = """
                         INSERT INTO files (name, parent_id, owner_id, storage_key, size, mime_type, is_directory)
                         VALUES (?, ?, ?, ?, ?, ?, FALSE)
-                        RETURNING id
                         """;
-                long fileId;
                 try (PreparedStatement statement = connection.prepareStatement(insertFileSql)) {
                     statement.setString(1, fileName);
                     statement.setLong(2, currentFolderId);
@@ -239,15 +187,6 @@ public class FileRepository {
                     statement.setString(4, storageKey);
                     statement.setLong(5, size);
                     statement.setString(6, mimeType);
-                    try (ResultSet resultSet = statement.executeQuery()) {
-                        resultSet.next();
-                        fileId = resultSet.getLong("id");
-                    }
-                }
-
-                try (PreparedStatement statement = connection.prepareStatement("INSERT INTO upload_batch_files (batch_id, file_id) VALUES (?, ?)")) {
-                    statement.setObject(1, batchId);
-                    statement.setLong(2, fileId);
                     statement.executeUpdate();
                 }
 
@@ -255,6 +194,13 @@ public class FileRepository {
                     statement.setLong(1, size);
                     statement.setLong(2, userId);
                     statement.executeUpdate();
+                }
+
+                try (PreparedStatement statement = connection.prepareStatement("SELECT update_ancestor_folder_sizes(?, ?, ?)")) {
+                    statement.setLong(1, userId);
+                    statement.setLong(2, currentFolderId);
+                    statement.setLong(3, size);
+                    statement.execute();
                 }
 
                 connection.commit();

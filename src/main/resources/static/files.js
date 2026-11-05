@@ -151,42 +151,12 @@ class UploadRequestError extends Error {
     }
 }
 
-async function createUploadBatch() {
-    const response = await fetch("/api/files/upload-batch", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: "{}"
-    });
-    if (!response.ok)
-        throw new UploadRequestError(await response.text() || `Unable to start upload (status ${response.status})`, response.status);
-
-    const batchId = (await response.text()).trim();
-    if (!batchId)
-        throw new Error("The server returned an empty upload batch ID");
-    return batchId;
-}
-
-async function finalizeUploadBatch(batchId) {
-    const response = await fetch("/api/files/upload-batch/finalize", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ batchId })
-    });
-    if (!response.ok)
-        throw new UploadRequestError(await response.text() || `Unable to finalize upload (status ${response.status})`, response.status);
-}
-
-function uploadFile(file, relativePath, destinationFolderId, batchId) {
+function uploadFile(file, relativePath, destinationFolderId) {
     return new Promise((resolve, reject) => {
         const request = new XMLHttpRequest();
         request.open("POST", "/api/files/upload");
         request.setRequestHeader("X-Upload-Path", encodeURIComponent(relativePath));
         request.setRequestHeader("X-Upload-Parent-Id", destinationFolderId);
-        request.setRequestHeader("X-Upload-Batch-Id", batchId);
         request.addEventListener("load", () => {
             if (request.status >= 200 && request.status < 300)
                 resolve();
@@ -205,14 +175,12 @@ async function startUpload(input, files) {
 
     const destinationFolderId = currentPathSegments.at(-1)?.id ?? "";
     let uploadedCount = 0;
-    let batchId = null;
 
     isUploading = true;
 
     try {
-        batchId = await createUploadBatch();
         for (const file of files) {
-            await uploadFile(file, file.webkitRelativePath || file.name, destinationFolderId, batchId);
+            await uploadFile(file, file.webkitRelativePath || file.name, destinationFolderId);
             uploadedCount += 1;
             uploadProgress.value = uploadedCount;
             uploadProgressValue.value = `${uploadedCount} of ${files.length} ${files.length === 1 ? "file" : "files"} uploaded`;
@@ -229,23 +197,6 @@ async function startUpload(input, files) {
         }
     }
     finally {
-        if (batchId) {
-            try {
-                await finalizeUploadBatch(batchId);
-            }
-            catch (error) {
-                if (error instanceof UploadRequestError && error.status === 401) {
-                    window.location.href = "/";
-                }
-                else {
-                    console.error("Unable to finalize upload batch:", error);
-                    const message = error instanceof Error ? error.message : "Unable to finalize upload";
-                    uploadError.textContent = uploadError.hidden ? message : `${uploadError.textContent}. ${message}`;
-                    uploadError.hidden = false;
-                }
-            }
-        }
-
         isUploading = false;
         input.value = "";
         uploadDoneButton.hidden = false;

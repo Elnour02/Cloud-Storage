@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Map;
-import java.util.UUID;
 
 import org.json.simple.JSONObject;
 import org.json.simple.JSONValue;
@@ -156,15 +155,6 @@ public class RequestHandler {
             idPath = idPath.substring(0, idPath.length() - suffix.length());
         }
         return parseFolderId(idPath);
-    }
-
-    private UUID parseUploadBatchId(String value) {
-        try {
-            return UUID.fromString(value);
-        }
-        catch (IllegalArgumentException | NullPointerException e) {
-            return null;
-        }
     }
 
     private String getHeaderValue(ArrayList<String> request, String name) {
@@ -413,55 +403,6 @@ public class RequestHandler {
             }
         }
 
-        else if (path.equals("/api/files/upload-batch")) {
-            if (!validSession) {
-                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
-                return;
-            }
-
-            String username;
-            try {
-                username = sessionServ.getUsername(getCookieValue(request));
-                UUID batchId = fileServ.createUploadBatch(username);
-                if (batchId == null) {
-                    responseServ.sendTextResponse(os, "404 Not Found", "User not found", "text/plain");
-                    return;
-                }
-                responseServ.sendTextResponse(os, "201 Created", batchId.toString(), "text/plain");
-            }
-            catch (SQLException e) {
-                System.err.println("Create upload batch error: " + e);
-                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to start upload", "text/plain");
-            }
-        }
-
-        else if (path.equals("/api/files/upload-batch/finalize")) {
-            if (!validSession) {
-                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
-                return;
-            }
-
-            String batchIdValue = jsonObject.get("batchId") instanceof String value ? value : null;
-            UUID batchId = parseUploadBatchId(batchIdValue);
-            if (batchId == null) {
-                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid upload batch", "text/plain");
-                return;
-            }
-
-            try {
-                String username = sessionServ.getUsername(getCookieValue(request));
-                if (!fileServ.finalizeUploadBatch(username, batchId)) {
-                    responseServ.sendTextResponse(os, "404 Not Found", "Upload batch not found", "text/plain");
-                    return;
-                }
-                responseServ.sendTextResponse(os, "200 OK", "Finalized", "text/plain");
-            }
-            catch (SQLException e) {
-                System.err.println("Finalize upload batch error: " + e);
-                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to finalize upload", "text/plain");
-            }
-        }
-
         else if (path.equals("/api/files/upload")) {
             if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
@@ -470,12 +411,6 @@ public class RequestHandler {
 
             if (contentLength > config.getMaxUploadFileSize()) {
                 responseServ.sendTextResponse(os, "413 Content Too Large", "File exceeds the configured upload size limit", "text/plain");
-                return;
-            }
-
-            UUID batchId = parseUploadBatchId(getHeaderValue(request, "X-Upload-Batch-Id"));
-            if (batchId == null) {
-                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid upload batch", "text/plain");
                 return;
             }
 
@@ -508,14 +443,10 @@ public class RequestHandler {
 
             String mimeType = getHeaderValue(request, "Content-Type");
             try {
-                FileService.UploadResult result = fileServ.uploadFile(username, batchId, parentId, relativePath, is, contentLength, mimeType);
+                FileService.UploadResult result = fileServ.uploadFile(username, parentId, relativePath, is, contentLength, mimeType);
                 switch (result) {
                     case UPLOADED:
                         responseServ.sendTextResponse(os, "201 Created", "Uploaded", "text/plain");
-                        break;
-
-                    case INVALID_BATCH:
-                        responseServ.sendTextResponse(os, "409 Conflict", "Upload batch is not active", "text/plain");
                         break;
 
                     case INVALID_PATH:
