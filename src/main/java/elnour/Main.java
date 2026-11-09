@@ -1,6 +1,9 @@
 package elnour;
 
+import java.io.IOException;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -43,8 +46,8 @@ public class Main {
 
         Server server = new Server(config, requestHandler);
 
-        ScheduledExecutorService sessionCleanupExecutor = Executors.newSingleThreadScheduledExecutor();
-        sessionCleanupExecutor.scheduleWithFixedDelay(() -> {
+        ScheduledExecutorService cleanupExecutor = Executors.newScheduledThreadPool(2);
+        cleanupExecutor.scheduleWithFixedDelay(() -> {
             try {
                 int deletedSessions = sessionService.deleteExpiredSessions();
                 System.out.println("Expired session cleanup complete; deleted " + deletedSessions + " session(s)");
@@ -53,12 +56,21 @@ public class Main {
                 System.err.println("Expired session cleanup error: " + e);
             }
         }, 0, 1, TimeUnit.DAYS);
+        cleanupExecutor.scheduleWithFixedDelay(() -> {
+            try {
+                int deletedFiles = fileService.deleteStaleUploadArtifacts(Instant.now().minus(1, ChronoUnit.DAYS));
+                System.out.println("Stale upload artifact cleanup complete; deleted " + deletedFiles + " file(s)");
+            }
+            catch (SQLException | IOException e) {
+                System.err.println("Stale upload artifact cleanup error: " + e);
+            }
+        }, 0, 1, TimeUnit.DAYS);
 
         try {
             server.start();
         }
         finally {
-            sessionCleanupExecutor.shutdownNow();
+            cleanupExecutor.shutdownNow();
             database.close();
         }
     }

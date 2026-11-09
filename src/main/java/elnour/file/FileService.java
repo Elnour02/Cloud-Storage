@@ -4,17 +4,22 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -22,6 +27,9 @@ import elnour.config.Config;
 import elnour.user.UserRepository;
 
 public class FileService {
+
+    private static final Pattern STORED_UPLOAD_FILE_NAME =
+            Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:\\.[A-Za-z0-9]{1,32})?");
 
     public record Download(Path path, String fileName, String contentType, boolean temporary) implements AutoCloseable {
         @Override
@@ -199,6 +207,44 @@ public class FileService {
                 return FolderCreationResult.ALREADY_EXISTS;
             throw e;
         }
+    }
+
+    public int deleteStaleUploadArtifacts(Instant olderThan) throws SQLException, IOException {
+        Path storagePath = config.getStoragePath();
+        if (Files.notExists(storagePath))
+            return 0;
+        if (!Files.isDirectory(storagePath))
+            throw new IOException("Storage path is not a directory: " + storagePath);
+
+        Set<String> storedFileKeys = fileRepo.getStoredFileKeys();
+        int deletedFiles = 0;
+
+        try (var files = Files.list(storagePath)) {
+            try {
+                var iterator = files.iterator();
+                while (iterator.hasNext()) {
+                    Path file = iterator.next();
+                    String fileName = file.getFileName().toString();
+                    boolean temporaryUpload = fileName.startsWith(".upload-") && fileName.endsWith(".tmp");
+                    if (!temporaryUpload && !STORED_UPLOAD_FILE_NAME.matcher(fileName).matches())
+                        continue;
+                    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+                        continue;
+                    if (!Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(olderThan))
+                        continue;
+                    if (!temporaryUpload && storedFileKeys.contains(fileName))
+                        continue;
+
+                    if (Files.deleteIfExists(file))
+                        deletedFiles++;
+                }
+            }
+            catch (UncheckedIOException e) {
+                throw e.getCause();
+            }
+        }
+
+        return deletedFiles;
     }
 
     public UploadResult uploadFile(

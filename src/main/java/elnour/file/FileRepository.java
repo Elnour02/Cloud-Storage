@@ -6,7 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import elnour.database.Database;
 
@@ -91,6 +93,20 @@ public class FileRepository {
                 return entries;
             }
         }
+    }
+
+    public Set<String> getStoredFileKeys() throws SQLException {
+        String sql = "SELECT storage_key FROM files WHERE storage_key IS NOT NULL AND is_directory = FALSE";
+        Set<String> storageKeys = new HashSet<>();
+
+        try (Connection connection = database.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql);
+                ResultSet resultSet = statement.executeQuery()) {
+            while (resultSet.next())
+                storageKeys.add(resultSet.getString("storage_key"));
+        }
+
+        return storageKeys;
     }
 
     public boolean createFolder(long userId, long folderId, String name) throws SQLException {
