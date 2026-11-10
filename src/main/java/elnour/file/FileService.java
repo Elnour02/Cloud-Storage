@@ -226,6 +226,7 @@ public class FileService {
                     Path file = iterator.next();
                     String fileName = file.getFileName().toString();
                     boolean temporaryUpload = fileName.startsWith(".upload-") && fileName.endsWith(".tmp");
+                    
                     if (!temporaryUpload && !STORED_UPLOAD_FILE_NAME.matcher(fileName).matches())
                         continue;
                     if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))

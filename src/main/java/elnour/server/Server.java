@@ -30,10 +30,6 @@ public class Server {
 
             while (true) {
                 Socket s = ss.accept();
-
-                System.out.println();
-                System.out.println("Client connected with ip " + s.getInetAddress());
-
                 requestExecutor.submit(() -> reqHandler.handleRequest(s));
             }
         }

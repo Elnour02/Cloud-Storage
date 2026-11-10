@@ -77,8 +77,7 @@ public class RequestHandler {
             String requestMethod = parts[0];
             String path = parts[1];
 
-            for (String reqLine : request)
-                System.out.println(reqLine);
+            System.out.println("Client connected with ip " + s.getInetAddress().getHostAddress() + " | " + String.join(" | ", request));
             
             if (requestMethod.equalsIgnoreCase("GET"))
                 handleGet(os, path, request);

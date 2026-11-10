@@ -1,18 +1,11 @@
 package elnour.config;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.Map;
 
 public class Config {
 
-    private Map<String, String> env;
-
-    public Config() {
-        loadEnv();
-    }
+    private final Map<String, String> env = System.getenv();
 
     public int getPort() {
         String value = env.get("PORT");
@@ -78,32 +71,4 @@ public class Config {
         return Integer.parseInt(value);
     }
 
-    private void loadEnv() {
-        try {
-            env = new HashMap<>();
-
-            Path envFile = Path.of(".env");
-
-            for (String line : Files.readAllLines(envFile)) {
-                line = line.trim();
-
-                if (line.isEmpty() || line.startsWith("#"))
-                    continue;
-
-                if (!line.contains("="))
-                    continue;
-
-                String[] parts = line.split("=", 2);
-
-                String key = parts[0].trim();
-                String value = parts[1].trim();
-
-                env.put(key, value);
-            }
-        } 
-        catch (IOException e) {
-            System.out.println("Loading .env File Error: " + e);
-        }
-    }
-    
 }
