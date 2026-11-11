@@ -113,11 +113,7 @@ RETURNS TABLE (
     ORDER BY file_tree.relative_path;
 $$ LANGUAGE SQL STABLE;
 
-CREATE OR REPLACE FUNCTION update_ancestor_folder_sizes(
-    p_owner_id BIGINT,
-    p_folder_id BIGINT,
-    p_size BIGINT
-)
+CREATE OR REPLACE FUNCTION update_ancestor_folder_sizes(p_owner_id BIGINT, p_folder_id BIGINT, p_size BIGINT)
 RETURNS VOID AS $$
 DECLARE
     ancestor_folder RECORD;

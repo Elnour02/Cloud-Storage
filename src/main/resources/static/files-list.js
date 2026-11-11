@@ -50,6 +50,11 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
             : "M6 3h8l5 5v13H6z"
     );
     icon.append(iconPath);
+    if (!file.isDirectory) {
+        const fileDetails = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        fileDetails.setAttribute("d", "M14 3v5h5M9 12h7M9 15h7M9 18h4");
+        icon.append(fileDetails);
+    }
 
     const fileName = document.createElement("span");
     fileName.textContent = file.name;
