@@ -151,6 +151,8 @@ class UploadRequestError extends Error {
     }
 }
 
+class UploadNetworkError extends Error {}
+
 function uploadFile(file, relativePath, destinationFolderId) {
     return new Promise((resolve, reject) => {
         const request = new XMLHttpRequest();
@@ -163,7 +165,7 @@ function uploadFile(file, relativePath, destinationFolderId) {
             else
                 reject(new UploadRequestError(request.responseText || `Upload failed with status ${request.status}`, request.status));
         });
-        request.addEventListener("error", () => reject(new Error("Network error while uploading file")));
+        request.addEventListener("error", () => reject(new UploadNetworkError("Network error while uploading file")));
         request.addEventListener("abort", () => reject(new Error("Upload was interrupted")));
         request.send(file);
     });
@@ -192,7 +194,7 @@ async function startUpload(input, files) {
         }
         else {
             console.error("Unable to upload files:", error);
-            uploadError.textContent = error instanceof Error ? error.message : "Unable to upload files";
+            uploadError.textContent = error instanceof UploadNetworkError ? error.message : "Something went wrong";
             uploadError.hidden = false;
         }
     }
@@ -254,7 +256,11 @@ createFolderForm.addEventListener("submit", async (event) => {
     }
     catch (error) {
         console.error("Unable to create folder:", error);
-        folderErrorMessage.textContent = error instanceof Error ? error.message : "Unable to create folder";
+        folderErrorMessage.textContent = error instanceof TypeError
+            ? "Network error while creating folder"
+            : error instanceof Error
+                ? "Something went wrong"
+                : "Unable to create folder";
         folderErrorMessage.hidden = false;
         folderNameInput.setAttribute("aria-invalid", "true");
         folderNameInput.focus();

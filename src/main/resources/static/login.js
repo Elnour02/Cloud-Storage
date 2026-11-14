@@ -77,10 +77,8 @@ loginForm.addEventListener("submit", async (event) => {
     const username = usernameInput.value;
     const password = passwordInput.value;
 
-    if (isRegisterMode) {
-        const confirmPassword = confirmPasswordInput.value;
-
-        const response = await fetch("/api/auth/register", {
+    try {
+        const response = await fetch(isRegisterMode ? "/api/auth/register" : "/api/auth/login", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -88,14 +86,16 @@ loginForm.addEventListener("submit", async (event) => {
             body: JSON.stringify({
                 username: username,
                 password: password,
-                confirmPassword: confirmPassword,
+                ...(isRegisterMode ? { confirmPassword: confirmPasswordInput.value } : {}),
                 rememberMe: rememberMeInput.checked
             })
         });
-        console.log("Register response status:", response.status);
-        if (response.ok)
+        console.log(`${isRegisterMode ? "Register" : "Login"} response status:`, response.status);
+
+        if (response.ok) {
             window.location.href = "/files";
-        else if (response.status === 409) {
+        }
+        else if (isRegisterMode && response.status === 409) {
             const errorMessage = await response.text();
             if (errorMessage === "Username already exists") {
                 loginErrorMessage.textContent = errorMessage;
@@ -103,28 +103,17 @@ loginForm.addEventListener("submit", async (event) => {
                 usernameInput.setAttribute("aria-invalid", "true");
             }
         }
-    } 
-    else {
-        const response = await fetch("/api/auth/login", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                username: username,
-                password: password,
-                rememberMe: rememberMeInput.checked
-            })
-        });
-        console.log("Login response status:", response.status);
-        if (response.ok)
-            window.location.href = "/files";
-        else {
+        else if (!isRegisterMode) {
             loginErrorMessage.textContent = await response.text();
             loginErrorMessage.hidden = false;
             usernameInput.setAttribute("aria-invalid", "true");
             passwordInput.setAttribute("aria-invalid", "true");
         }
+    }
+    catch (error) {
+        console.error("Authentication request error:", error);
+        loginErrorMessage.textContent = error instanceof TypeError ? "Network error while authenticating" : "Unable to complete authentication request";
+        loginErrorMessage.hidden = false;
     }
 });
 
