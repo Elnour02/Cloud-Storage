@@ -14,13 +14,13 @@ import elnour.database.Database;
 
 public class FileRepository {
 
-    public record DownloadEntry(String relativePath, String storageKey, String mimeType, boolean directory) {}
-
     public enum UploadResult {
         UPLOADED,
         PARENT_NOT_FOUND,
         ALREADY_EXISTS
     }
+
+    public record DownloadEntry(String relativePath, String storageKey, String mimeType, boolean directory) {}
 
     private final Database database;
 

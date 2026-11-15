@@ -28,17 +28,6 @@ import elnour.user.UserRepository;
 
 public class FileService {
 
-    private static final Pattern STORED_UPLOAD_FILE_NAME =
-            Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:\\.[A-Za-z0-9]{1,32})?");
-
-    public record Download(Path path, String fileName, String contentType, boolean temporary) implements AutoCloseable {
-        @Override
-        public void close() throws IOException {
-            if (temporary)
-                Files.deleteIfExists(path);
-        }
-    }
-
     public enum FolderCreationResult {
         CREATED,
         INVALID_NAME,
@@ -53,6 +42,16 @@ public class FileService {
         ALREADY_EXISTS
     }
 
+    public record Download(Path path, String fileName, String contentType, boolean temporary) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            if (temporary)
+                Files.deleteIfExists(path);
+        }
+    }
+
+    private static final Pattern STORED_UPLOAD_FILE_NAME =
+            Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:\\.[A-Za-z0-9]{1,32})?");
     private final FileRepository fileRepo;
     private final UserRepository userRepo;
     private final Config config;
