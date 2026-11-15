@@ -562,6 +562,11 @@ body {
     background-color: #242424;
 }
 
+.file-row:focus-visible {
+    outline: 2px solid #048acd;
+    outline-offset: -2px;
+}
+
 .file-row-actions {
     display: grid;
     width: 32px;

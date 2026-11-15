@@ -23,6 +23,8 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.apache.tika.Tika;
+
 import elnour.config.Config;
 import elnour.user.UserRepository;
 
@@ -52,14 +54,17 @@ public class FileService {
 
     private static final Pattern STORED_UPLOAD_FILE_NAME =
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:\\.[A-Za-z0-9]{1,32})?");
+
     private final FileRepository fileRepo;
     private final UserRepository userRepo;
     private final Config config;
+    private final Tika tika;
 
     public FileService(FileRepository fileRepo, UserRepository userRepo, Config config) {
         this.fileRepo = fileRepo;
         this.userRepo = userRepo;
         this.config = config;
+        this.tika = new Tika();
     }
 
     public ArrayList<Map<String, Object>> getFolderContents(String username, long folderId) throws SQLException {
@@ -136,6 +141,24 @@ public class FileService {
         }
     }
 
+    public Download createPreview(String username, long fileId) throws SQLException, IOException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return null;
+
+        List<FileRepository.DownloadEntry> entries = fileRepo.getDownloadTree(userId, fileId);
+        if (entries.isEmpty() || entries.get(0).directory())
+            return null;
+
+        FileRepository.DownloadEntry file = entries.get(0);
+        return new Download(
+                resolveStoredFile(config.getStoragePath(), file.storageKey()),
+                file.relativePath(),
+                normalizeMimeType(file.mimeType()),
+                false
+        );
+    }
+
     private Path resolveStoredFile(Path storageRoot, String storageKey) throws IOException {
         if (storageKey == null || storageKey.isEmpty())
             throw new IOException("The stored file has no storage key");
@@ -175,6 +198,11 @@ public class FileService {
 
     private String getSafeMimeType(String mimeType) {
         return mimeType != null && mimeType.matches("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+") ? mimeType : "application/octet-stream";
+    }
+
+    private String normalizeMimeType(String mimeType) {
+        String safeMimeType = getSafeMimeType(mimeType);
+        return safeMimeType.startsWith("text/") ? "text/plain" : safeMimeType;
     }
 
     public Long getRootFolderId(String username) throws SQLException {
@@ -281,10 +309,10 @@ public class FileService {
         if (folderId == null)
             return UploadResult.PARENT_NOT_FOUND;
 
-        String storedMimeType = mimeType != null && mimeType.length() <= 255 ? mimeType : null;
         String storageKey = UUID.randomUUID() + getStorageExtension(fileName);
         Path temporaryFile = null;
         Path storedFile = null;
+        String storedMimeType;
 
         try {
             Files.createDirectories(config.getStoragePath());
@@ -292,6 +320,7 @@ public class FileService {
             try (OutputStream output = Files.newOutputStream(temporaryFile)) {
                 copyExact(content, output, contentLength);
             }
+            storedMimeType = detectMimeType(temporaryFile, fileName, mimeType);
 
             storedFile = config.getStoragePath().resolve(storageKey);
             try {
@@ -337,6 +366,15 @@ public class FileService {
             if (temporaryFile != null)
                 Files.deleteIfExists(temporaryFile);
         }
+    }
+
+    private String detectMimeType(Path filePath, String fileName, String declaredMimeType) throws IOException {
+        String detectedMimeType;
+        try (InputStream input = Files.newInputStream(filePath)) {
+            detectedMimeType = tika.detect(input, fileName);
+        }
+
+        return normalizeMimeType("application/octet-stream".equals(detectedMimeType) ? declaredMimeType : detectedMimeType);
     }
 
     private void copyExact(InputStream input, OutputStream output, int contentLength) throws IOException {

@@ -233,6 +233,37 @@ public class RequestHandler {
                 return;
             }
 
+            if (path.endsWith("/view")) {
+                Long fileId = parseIdFromPath(path, "/view");
+                if (fileId == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
+                    return;
+                }
+
+                FileService.Download preview;
+                try {
+                    preview = fileServ.createPreview(username, fileId);
+                }
+                catch (java.io.IOException | java.sql.SQLException e) {
+                    System.err.println("Create file preview error: " + e);
+                    responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to view file", "text/plain");
+                    return;
+                }
+
+                if (preview == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
+                    return;
+                }
+
+                try (preview) {
+                    responseServ.sendInlineResponse(os, preview.path(), preview.fileName(), preview.contentType());
+                }
+                catch (java.io.IOException e) {
+                    System.err.println("Clean up file preview error: " + e);
+                }
+                return;
+            }
+
             if (path.endsWith("/download")) {
                 Long fileId = parseIdFromPath(path, "/download");
                 if (fileId == null) {
@@ -359,18 +390,10 @@ public class RequestHandler {
                 return;
             }
 
-            String username;
             try {
-                username = sessionServ.getUsername(getCookieValue(request));
-            }
-            catch (SQLException e) {
-                System.err.println("Get username from session error: " + e);
-                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to get username", "text/plain");
-                return;
-            }
-
-            String folderName = jsonObject.get("name") instanceof String value ? value : null;
-            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+        
+                String folderName = jsonObject.get("name") instanceof String value ? value : null;
                 if (folderId == null)
                     folderId = fileServ.getRootFolderId(username);
                 if (folderId == null) {
@@ -430,18 +453,10 @@ public class RequestHandler {
                 return;
             }
 
-            String username;
             try {
-                username = sessionServ.getUsername(getCookieValue(request));
-            }
-            catch (SQLException e) {
-                System.err.println("Get username from session error: " + e);
-                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to get username", "text/plain");
-                return;
-            }
-
-            String mimeType = getHeaderValue(request, "Content-Type");
-            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+                
+                String mimeType = getHeaderValue(request, "Content-Type");
                 FileService.UploadResult result = fileServ.uploadFile(username, parentId, relativePath, is, contentLength, mimeType);
                 switch (result) {
                     case UPLOADED:

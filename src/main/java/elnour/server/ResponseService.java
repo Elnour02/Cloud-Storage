@@ -100,6 +100,28 @@ public class ResponseService {
         }
     }
 
+    public void sendInlineResponse(OutputStream os, Path filePath, String fileName, String contentType) {
+        try (InputStream input = Files.newInputStream(filePath)) {
+            long contentLength = Files.size(filePath);
+            String response =
+                    "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Disposition: inline; filename*=UTF-8''" + encodeHeaderFilename(fileName) + "\r\n"
+                    + "Content-Length: " + contentLength + "\r\n"
+                    + "Content-Security-Policy: sandbox; default-src 'none'\r\n"
+                    + "X-Content-Type-Options: nosniff\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            input.transferTo(os);
+            os.flush();
+        }
+        catch (IOException e) {
+            System.err.println("Send file preview error: " + e);
+        }
+    }
+
     public void sendRedirect(OutputStream os, String location) {
         try {
             String response =

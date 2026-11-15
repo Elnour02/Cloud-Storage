@@ -14,25 +14,28 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
     const row = document.createElement("div");
     row.className = "file-row";
     row.setAttribute("role", "row");
-    if (file.isDirectory) {
-        row.tabIndex = 0;
-        row.setAttribute("aria-label", `Open folder ${file.name}`);
-        const folderPath = [...currentPathSegments, { name: file.name, id: file.id }];
-        row.addEventListener("click", (event) => {
-            if (event.target instanceof Element && event.target.closest("button"))
-                return;
-            navigateToPath(folderPath);
-        });
-        row.addEventListener("keydown", (event) => {
-            if (event.target !== row)
-                return;
-            if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                navigateToPath(folderPath);
-            }
-        });
-    }
-
+    row.tabIndex = 0;
+    row.setAttribute("aria-label", `${file.isDirectory ? "Open folder" : "View file"} ${file.name}`);
+    const filePath = [...currentPathSegments, { name: file.name, id: file.id }];
+    row.addEventListener("click", (event) => {
+        if (event.target instanceof Element && event.target.closest("button"))
+            return;
+        if (file.isDirectory)
+            navigateToPath(filePath);
+        else
+            window.location.assign(`/api/files/${encodeURIComponent(file.id)}/view`);
+    });
+    row.addEventListener("keydown", (event) => {
+        if (event.target !== row)
+            return;
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            if (file.isDirectory)
+                navigateToPath(filePath);
+            else
+                window.location.assign(`/api/files/${encodeURIComponent(file.id)}/view`);
+        }
+    });
     const nameCell = document.createElement("span");
     nameCell.className = "file-name";
     nameCell.setAttribute("role", "cell");
