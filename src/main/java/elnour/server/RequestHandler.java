@@ -12,8 +12,9 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Map;
 
-import org.json.simple.JSONObject;
-import org.json.simple.JSONValue;
+import com.github.cliftonlabs.json_simple.JsonException;
+import com.github.cliftonlabs.json_simple.JsonObject;
+import com.github.cliftonlabs.json_simple.Jsoner;
 
 import elnour.auth.AuthService;
 import elnour.config.Config;
@@ -165,7 +166,6 @@ public class RequestHandler {
         return null;
     }
 
-    @SuppressWarnings("unchecked")
 	private void handleGet(OutputStream os, String path, ArrayList<String> request) {
         boolean validSession;
         try {
@@ -212,9 +212,9 @@ public class RequestHandler {
                 return;
             }
 
-            JSONObject user = new JSONObject();
+            JsonObject user = new JsonObject();
             user.put("username", username);
-            responseServ.sendTextResponse(os, "200 OK", user.toJSONString(), "application/json");
+            responseServ.sendTextResponse(os, "200 OK", Jsoner.serialize(user), "application/json");
         }
 
         else if (path.equals("/api/files") || path.startsWith("/api/files/")) {
@@ -306,7 +306,7 @@ public class RequestHandler {
                     responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
                     return;
                 }
-                responseServ.sendTextResponse(os, "200 OK", JSONValue.toJSONString(files), "application/json");
+                responseServ.sendTextResponse(os, "200 OK", Jsoner.serialize(files), "application/json");
             }
             catch (java.sql.SQLException e) {
                 System.err.println("Load user files error: " + e);
@@ -342,8 +342,7 @@ public class RequestHandler {
             return;
         }
 
-        Object parsedPayload = null;
-        JSONObject jsonObject = null;
+        JsonObject jsonObject = null;
         if (!path.equals("/api/files/upload")) {
             byte[] payloadBytes = is.readNBytes(contentLength);
             if (payloadBytes.length != contentLength) {
@@ -352,14 +351,20 @@ public class RequestHandler {
             }
 
             String payload = new String(payloadBytes, StandardCharsets.UTF_8);
-            parsedPayload = JSONValue.parse(payload);
-
-            if (!(parsedPayload instanceof JSONObject)) {
+            Object parsedPayload;
+            try {
+                parsedPayload = Jsoner.deserialize(payload);
+            }
+            catch (JsonException e) {
                 responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
                 return;
             }
 
-            jsonObject = (JSONObject) parsedPayload;
+            if (!(parsedPayload instanceof JsonObject parsedObject)) {
+                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
+                return;
+            }
+            jsonObject = parsedObject;
         }
 
         boolean validSession;

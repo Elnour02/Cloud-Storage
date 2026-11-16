@@ -1,4 +1,4 @@
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM maven:3.10.0-eclipse-temurin-25 AS build
 WORKDIR /workspace
 
 COPY pom.xml .
@@ -7,7 +7,7 @@ RUN mvn -B package dependency:copy-dependencies \
     -DincludeScope=runtime \
     -DoutputDirectory=target/dependency
 
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 
 COPY --from=build /workspace/target/cloudServer-1.0-SNAPSHOT.jar /app/app.jar

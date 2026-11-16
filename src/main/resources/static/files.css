@@ -645,9 +645,9 @@ body {
 }
 
 .item-icon {
-    width: 20px;
-    height: 20px;
-    flex: 0 0 20px;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
     fill: none;
     stroke: currentColor;
     stroke-linecap: round;
