@@ -188,12 +188,20 @@ public class RequestHandler {
         else if (path.equals("/files/")) {
             responseServ.sendRedirect(os, "/files");
         }
+
+        else if ((path.equals("/preview") || path.startsWith("/preview/")) && !validSession) {
+            responseServ.sendRedirect(os, "/");
+        }
         
         else if (path.equals("/") || path.equals("/files") || path.startsWith("/files/")) {
             if (validSession) 
                 responseServ.sendFile(os, "templates/files.html", "text/html");
             else
                 responseServ.sendFile(os, "templates/login.html", "text/html");
+        }
+
+        else if (path.equals("/preview") || path.startsWith("/preview/")) {
+            responseServ.sendFile(os, "templates/preview.html", "text/html");
         }
 
         else if (path.equals("/api/user/me/username")) {
@@ -331,6 +339,12 @@ public class RequestHandler {
 
         else if (path.equals("/static/files-list.js"))
             responseServ.sendFile(os, "static/files-list.js", "application/javascript");
+
+        else if (path.equals("/static/preview.css"))
+            responseServ.sendFile(os, "static/preview.css", "text/css");
+
+        else if (path.equals("/static/preview.js"))
+            responseServ.sendFile(os, "static/preview.js", "application/javascript");
 
         else
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");

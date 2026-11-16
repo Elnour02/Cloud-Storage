@@ -84,6 +84,7 @@ public class FileService {
             jsonFile.put("id", Long.toString(file.getId()));
             jsonFile.put("name", file.getName());
             jsonFile.put("size", file.getSize());
+            jsonFile.put("mimeType", file.isDirectory() ? null : getSafeMimeType(file.getMimeType()));
             jsonFile.put("isDirectory", file.isDirectory());
             jsonFile.put("modifiedAt", file.getModifiedAt().toString());
             files.add(jsonFile);

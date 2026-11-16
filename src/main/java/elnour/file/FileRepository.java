@@ -33,6 +33,7 @@ public class FileRepository {
                 SELECT child.id AS child_id,
                        child.name,
                        child.size,
+                       child.mime_type,
                        child.is_directory,
                        child.modified_at
                 FROM files target
@@ -61,6 +62,7 @@ public class FileRepository {
                                 childId,
                                 resultSet.getString("name"),
                                 resultSet.getLong("size"),
+                                resultSet.getString("mime_type"),
                                 resultSet.getBoolean("is_directory"),
                                 resultSet.getObject("modified_at", OffsetDateTime.class)
                         ));

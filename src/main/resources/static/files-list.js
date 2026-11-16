@@ -1,5 +1,14 @@
 import { getBrowserPath } from "/static/files-navigation.js";
 
+export function isPreviewableMimeType(mimeType) {
+    return typeof mimeType === "string" && (
+        mimeType.startsWith("image/") ||
+        mimeType.startsWith("video/") ||
+        mimeType.startsWith("text/") ||
+        mimeType === "application/pdf"
+    );
+}
+
 function formatFileSize(size) {
     if (size < 1024)
         return `${size} B`;
@@ -10,12 +19,38 @@ function formatFileSize(size) {
     return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+function openFilePreview(file, currentPathSegments) {
+    const parentFolderId = currentPathSegments.at(-1)?.id ?? "root";
+    try {
+        sessionStorage.setItem("filePreviewReturn", JSON.stringify({
+            fileId: file.id,
+            path: getBrowserPath(currentPathSegments)
+        }));
+    }
+    catch (error) {
+        console.error("Unable to save the file preview return location:", error);
+    }
+    window.location.assign(`/preview/${encodeURIComponent(file.id)}/${parentFolderId}`);
+}
+
+function openFile(file, currentPathSegments) {
+    if (isPreviewableMimeType(file.mimeType))
+        openFilePreview(file, currentPathSegments);
+    else
+        window.location.assign(`/api/files/${encodeURIComponent(file.id)}/download`);
+}
+
 function createFileRow(file, currentPathSegments, navigateToPath) {
     const row = document.createElement("div");
     row.className = "file-row";
     row.setAttribute("role", "row");
     row.tabIndex = 0;
-    row.setAttribute("aria-label", `${file.isDirectory ? "Open folder" : "View file"} ${file.name}`);
+    const rowAction = file.isDirectory
+        ? "Open folder"
+        : isPreviewableMimeType(file.mimeType)
+            ? "View file"
+            : "Download file";
+    row.setAttribute("aria-label", `${rowAction} ${file.name}`);
     const filePath = [...currentPathSegments, { name: file.name, id: file.id }];
     row.addEventListener("click", (event) => {
         if (event.target instanceof Element && event.target.closest("button"))
@@ -23,7 +58,7 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
         if (file.isDirectory)
             navigateToPath(filePath);
         else
-            window.location.assign(`/api/files/${encodeURIComponent(file.id)}/view`);
+            openFile(file, currentPathSegments);
     });
     row.addEventListener("keydown", (event) => {
         if (event.target !== row)
@@ -32,8 +67,9 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
             event.preventDefault();
             if (file.isDirectory)
                 navigateToPath(filePath);
-            else
-                window.location.assign(`/api/files/${encodeURIComponent(file.id)}/view`);
+            else {
+                openFile(file, currentPathSegments);
+            }
         }
     });
     const nameCell = document.createElement("span");
@@ -215,6 +251,7 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
                 !/^[1-9]\d*$/.test(file.id) ||
                 typeof file.size !== "number" ||
                 typeof file.isDirectory !== "boolean" ||
+                (!file.isDirectory && typeof file.mimeType !== "string") ||
                 typeof file.modifiedAt !== "string"
             ) {
                 throw new Error("The file list response contained an invalid item");
