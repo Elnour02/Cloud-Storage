@@ -33,7 +33,7 @@ body {
     overflow: hidden;
     color: #000;
     font-size: 15px;
-    font-weight: 500;
+    font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
     transform: translateX(-50%);
@@ -55,9 +55,15 @@ body {
     padding: 0;
     color: #000;
     background-color: transparent;
-    font: inherit;
-    font-size: 27px;
-    line-height: 1;
+}
+
+.preview-close svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-width: 2;
 }
 
 .preview-navigation:not(:disabled):hover {
@@ -104,7 +110,7 @@ body {
 .preview-message {
     margin: 0;
     color: #aaa;
-    font-size: 16px;
+    font-size: 18px;
     text-align: center;
     white-space: pre-line;
 }

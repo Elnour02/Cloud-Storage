@@ -1,4 +1,4 @@
-import { isPreviewableMimeType } from "/static/files-list.js";
+import { getPreviewPath, isPreviewableMimeType } from "/static/files-list.js";
 
 const fileName = document.querySelector(".preview-file-name");
 const closeButton = document.querySelector(".preview-close");
@@ -8,7 +8,7 @@ const message = document.querySelector(".preview-message");
 const frame = document.querySelector(".preview-frame");
 const image = document.querySelector(".preview-image");
 const video = document.querySelector(".preview-video");
-const previewMatch = window.location.pathname.match(/^\/preview\/([1-9]\d*)\/(root|[1-9]\d*)$/);
+const previewMatch = window.location.pathname.match(/^\/preview\/.+-([1-9]\d*)\/(root|[1-9]\d*)$/);
 
 if (
     !(fileName instanceof HTMLParagraphElement) ||
@@ -71,7 +71,6 @@ function renderCurrentFile(updateHistory = false) {
     frame.hidden = true;
     image.hidden = true;
     video.hidden = true;
-    frame.removeAttribute("src");
     image.removeAttribute("src");
     video.pause();
     video.removeAttribute("src");
@@ -93,7 +92,7 @@ function renderCurrentFile(updateHistory = false) {
         video.load();
     }
     else {
-        frame.hidden = false;
+        frame.dataset.fileId = file.id;
         frame.src = previewUrl;
     }
 
@@ -102,7 +101,7 @@ function renderCurrentFile(updateHistory = false) {
     updateReturnLocation(file.id);
 
     if (updateHistory)
-        window.history.pushState({}, "", `/preview/${encodeURIComponent(file.id)}/${parentFolderId}`);
+        window.history.pushState({}, "", getPreviewPath(file, parentFolderId));
 }
 
 function showMessage(text) {
@@ -192,7 +191,7 @@ image.addEventListener("load", () => {
 });
 
 image.addEventListener("error", () => {
-    showMediaError(image.dataset.fileId, "Unable to display this image");
+    showMediaError(image.dataset.fileId, "Unable to display this image in your browser");
 });
 
 video.addEventListener("error", () => {
@@ -235,12 +234,16 @@ function handlePreviewKeydown(event) {
 document.addEventListener("keydown", handlePreviewKeydown);
 
 frame.addEventListener("load", () => {
+    if (frame.dataset.fileId !== files[currentIndex]?.id)
+        return;
+
+    frame.hidden = false;
     const frameDocument = frame.contentDocument;
     frameDocument?.addEventListener("keydown", handlePreviewKeydown, true);
 });
 
 window.addEventListener("popstate", () => {
-    const match = window.location.pathname.match(/^\/preview\/([1-9]\d*)\/(root|[1-9]\d*)$/);
+    const match = window.location.pathname.match(/^\/preview\/.+-([1-9]\d*)\/(root|[1-9]\d*)$/);
     if (!match || match[2] !== parentFolderId)
         return;
 

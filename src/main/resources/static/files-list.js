@@ -9,6 +9,10 @@ export function isPreviewableMimeType(mimeType) {
     );
 }
 
+export function getPreviewPath(file, parentFolderId) {
+    return `/preview/${encodeURIComponent(file.name)}-${encodeURIComponent(file.id)}/${parentFolderId}`;
+}
+
 function formatFileSize(size) {
     if (size < 1024)
         return `${size} B`;
@@ -30,7 +34,7 @@ function openFilePreview(file, currentPathSegments) {
     catch (error) {
         console.error("Unable to save the file preview return location:", error);
     }
-    window.location.assign(`/preview/${encodeURIComponent(file.id)}/${parentFolderId}`);
+    window.location.assign(getPreviewPath(file, parentFolderId));
 }
 
 function openFile(file, currentPathSegments) {
@@ -45,11 +49,7 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
     row.className = "file-row";
     row.setAttribute("role", "row");
     row.tabIndex = 0;
-    const rowAction = file.isDirectory
-        ? "Open folder"
-        : isPreviewableMimeType(file.mimeType)
-            ? "View file"
-            : "Download file";
+    const rowAction = file.isDirectory ? "Open folder" : isPreviewableMimeType(file.mimeType) ? "View file" : "Download file";
     row.setAttribute("aria-label", `${rowAction} ${file.name}`);
     const filePath = [...currentPathSegments, { name: file.name, id: file.id }];
     row.addEventListener("click", (event) => {
