@@ -5,6 +5,7 @@ const closeButton = document.querySelector(".preview-close");
 const previousButton = document.querySelector(".preview-previous");
 const nextButton = document.querySelector(".preview-next");
 const message = document.querySelector(".preview-message");
+const textPreview = document.querySelector(".preview-text");
 const frame = document.querySelector(".preview-frame");
 const image = document.querySelector(".preview-image");
 const video = document.querySelector(".preview-video");
@@ -16,6 +17,7 @@ if (
     !(previousButton instanceof HTMLButtonElement) ||
     !(nextButton instanceof HTMLButtonElement) ||
     !(message instanceof HTMLParagraphElement) ||
+    !(textPreview instanceof HTMLPreElement) ||
     !(frame instanceof HTMLIFrameElement) ||
     !(image instanceof HTMLImageElement) ||
     !(video instanceof HTMLVideoElement)
@@ -29,6 +31,7 @@ const parentFolderId = previewMatch?.[2];
 let files = [];
 let currentIndex = -1;
 let returnPath = null;
+let textRequestController = null;
 
 function updateReturnLocation(fileId) {
     if (!returnPath)
@@ -68,7 +71,13 @@ function renderCurrentFile(updateHistory = false) {
         return;
 
     const previewUrl = `/api/files/${encodeURIComponent(file.id)}/view`;
+    textRequestController?.abort();
+    textRequestController = null;
+    frame.removeAttribute("src");
+    frame.dataset.fileId = "";
     frame.hidden = true;
+    textPreview.hidden = true;
+    textPreview.textContent = "";
     image.hidden = true;
     video.hidden = true;
     image.removeAttribute("src");
@@ -91,6 +100,9 @@ function renderCurrentFile(updateHistory = false) {
         video.src = previewUrl;
         video.load();
     }
+    else if (file.mimeType.startsWith("text/")) {
+        loadTextPreview(file.id, previewUrl);
+    }
     else {
         frame.dataset.fileId = file.id;
         frame.src = previewUrl;
@@ -104,9 +116,52 @@ function renderCurrentFile(updateHistory = false) {
         window.history.pushState({}, "", getPreviewPath(file, parentFolderId));
 }
 
+async function loadTextPreview(fileId, previewUrl) {
+    const controller = new AbortController();
+    textRequestController = controller;
+    message.textContent = "Loading preview...";
+    message.hidden = false;
+
+    try {
+        const response = await fetch(previewUrl, { signal: controller.signal });
+        if (response.status === 401) {
+            window.location.assign("/");
+            return;
+        }
+        if (!response.ok)
+            throw new Error(`Text preview request failed with status ${response.status}`);
+
+        const contents = await response.text();
+        if (controller.signal.aborted || files[currentIndex]?.id !== fileId)
+            return;
+
+        textPreview.textContent = contents;
+        textPreview.hidden = false;
+        message.hidden = true;
+    }
+    catch (error) {
+        if (controller.signal.aborted)
+            return;
+
+        console.error("Unable to load text preview:", error);
+        if (files[currentIndex]?.id !== fileId)
+            return;
+
+        message.textContent = "Unable to load this text preview\nPlease try again later";
+        message.hidden = false;
+    }
+    finally {
+        if (textRequestController === controller)
+            textRequestController = null;
+    }
+}
+
 function showMessage(text) {
+    textRequestController?.abort();
+    textRequestController = null;
     message.textContent = text;
     message.hidden = false;
+    textPreview.hidden = true;
     frame.hidden = true;
     image.hidden = true;
     video.pause();
