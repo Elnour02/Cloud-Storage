@@ -191,11 +191,11 @@ image.addEventListener("load", () => {
 });
 
 image.addEventListener("error", () => {
-    showMediaError(image.dataset.fileId, "Unable to display this image in your browser");
+    showMediaError(image.dataset.fileId, "Unable to display this image");
 });
 
 video.addEventListener("error", () => {
-    showMediaError(video.dataset.fileId, "Unable to play this video in your browser");
+    showMediaError(video.dataset.fileId, "Unable to play this video");
 });
 
 previousButton.addEventListener("click", () => {

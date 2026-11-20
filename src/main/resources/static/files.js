@@ -231,14 +231,15 @@ createFolderForm.addEventListener("submit", async (event) => {
     createFolderSubmitButton.disabled = true;
 
     try {
-        const response = await fetch("/api/files/create", {
+        const parentFolderId = currentPathSegments.at(-1)?.id;
+        const endpoint = parentFolderId ? `/api/files/${encodeURIComponent(parentFolderId)}/create` : "/api/files/create";
+        const response = await fetch(endpoint, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                name: folderNameInput.value,
-                parentId: currentPathSegments.at(-1)?.id ?? null
+                name: folderNameInput.value
             })
         });
 

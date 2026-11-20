@@ -21,13 +21,15 @@ body {
 
 .user-avatar {
     display: grid;
+    box-sizing: border-box;
     width: 32px;
     height: 32px;
-    padding: 6px;
+    padding: 0;
     place-items: center;
     color: #fff;
     font: inherit;
     font-weight: 600;
+    line-height: 1;
     background-color: #1a1a1a;
     border: 1px solid #1a1a1a;
     border-radius: 50%;

@@ -391,20 +391,14 @@ public class RequestHandler {
             return;
         }
 
-        if (path.equals("/api/files/create")) {
+        if (path.equals("/api/files/create") || path.endsWith("/create")) {
             if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
                 return;
             }
 
-            if (!jsonObject.containsKey("parentId")) {
-                responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
-                return;
-            }
-
-            Object parentIdValue = jsonObject.get("parentId");
-            Long folderId = parentIdValue == null ? null : parentIdValue instanceof String value ? parseFolderId(value) : null;
-            if (parentIdValue != null && folderId == null) {
+            Long folderId = path.equals("/api/files/create") ? null : parseIdFromPath(path, "/create");
+            if (!path.equals("/api/files/create") && folderId == null) {
                 responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
                 return;
             }
