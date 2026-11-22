@@ -156,9 +156,9 @@ class UploadNetworkError extends Error {}
 function uploadFile(file, relativePath, destinationFolderId) {
     return new Promise((resolve, reject) => {
         const request = new XMLHttpRequest();
-        request.open("POST", "/api/files/upload");
+        const endpoint = destinationFolderId ? `/api/files/${encodeURIComponent(destinationFolderId)}/upload` : "/api/files/upload";
+        request.open("POST", endpoint);
         request.setRequestHeader("X-Upload-Path", encodeURIComponent(relativePath));
-        request.setRequestHeader("X-Upload-Parent-Id", destinationFolderId);
         request.addEventListener("load", () => {
             if (request.status >= 200 && request.status < 300)
                 resolve();

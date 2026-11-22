@@ -64,14 +64,14 @@ public class RequestHandler {
             String firstLine = request.get(0);
 
             if (firstLine == null) {
-                System.err.println("Request Error");
+                System.err.println("Request error");
                 return;
             }
 
             String[] parts = firstLine.split(" ");
 
             if (parts.length != 3) {
-                System.err.println("Request Line Error");
+                System.err.println("Request line error");
                 return;
             }
 
@@ -86,7 +86,7 @@ public class RequestHandler {
                 handlePost(is, os, path, contentLength, request);
         }
         catch (IOException e) {
-            System.err.println("Handle Request Error: " + e);
+            System.err.println("Handle request error: " + e);
         }
     }
 
@@ -357,7 +357,7 @@ public class RequestHandler {
         }
 
         JsonObject jsonObject = null;
-        if (!path.equals("/api/files/upload")) {
+        if (!path.equals("/api/files/upload") && !path.endsWith("/upload")) {
             byte[] payloadBytes = is.readNBytes(contentLength);
             if (payloadBytes.length != contentLength) {
                 responseServ.sendTextResponse(os, "400 Bad Request", "Incomplete request body", "text/plain");
@@ -438,9 +438,15 @@ public class RequestHandler {
             }
         }
 
-        else if (path.equals("/api/files/upload")) {
+        else if (path.equals("/api/files/upload") || path.endsWith("/upload")) {
             if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            Long parentId = path.equals("/api/files/upload") ? null : parseIdFromPath(path, "/upload");
+            if (!path.equals("/api/files/upload") && parentId == null) {
+                responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
                 return;
             }
 
@@ -456,13 +462,6 @@ public class RequestHandler {
             }
             catch (IllegalArgumentException e) {
                 responseServ.sendTextResponse(os, "400 Bad Request", "Invalid upload path", "text/plain");
-                return;
-            }
-
-            String parentIdValue = getHeaderValue(request, "X-Upload-Parent-Id");
-            Long parentId = parentIdValue == null || parentIdValue.isEmpty() ? null : parseFolderId(parentIdValue);
-            if (parentIdValue != null && !parentIdValue.isEmpty() && parentId == null) {
-                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid destination folder", "text/plain");
                 return;
             }
 
@@ -490,6 +489,7 @@ public class RequestHandler {
                 }
             }
             catch (EOFException e) {
+                System.err.println("Request body error: " + e);
                 responseServ.sendTextResponse(os, "400 Bad Request", "Incomplete upload request body", "text/plain");
             }
             catch (SQLException e) {
