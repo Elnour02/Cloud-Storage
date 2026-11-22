@@ -1,6 +1,7 @@
 services:
   db:
     image: cloudserver-db:1.0
+    platform: linux/amd64
     build:
       context: .
       dockerfile: database/Dockerfile
@@ -19,6 +20,7 @@ services:
     restart: unless-stopped
 
   app:
+    platform: linux/amd64
     build: .
     env_file: .env
     environment:
