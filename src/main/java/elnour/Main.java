@@ -66,11 +66,13 @@ public class Main {
             }
         }, 0, 1, TimeUnit.DAYS);
 
+        Runtime.getRuntime().addShutdownHook(new Thread(server::shutdown, "server-shutdown"));
+
         try {
             server.start();
         }
         finally {
-            cleanupExecutor.shutdownNow();
+            cleanupExecutor.close();
             database.close();
         }
     }
