@@ -1,9 +1,13 @@
-FROM maven:3.10.0-eclipse-temurin-25 AS build
+FROM maven:3.10.0-eclipse-temurin-25 AS test
 WORKDIR /workspace
 
 COPY pom.xml .
 COPY src ./src
-RUN mvn -B package dependency:copy-dependencies \
+
+RUN mvn -B test
+
+FROM test AS build
+RUN mvn -B package -DskipTests dependency:copy-dependencies \
     -DincludeScope=runtime \
     -DoutputDirectory=target/dependency
 

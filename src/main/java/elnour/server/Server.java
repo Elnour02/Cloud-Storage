@@ -14,7 +14,6 @@ public class Server {
 
     private final Config config;
     private final RequestHandler reqHandler;
-
     private volatile boolean running;
     private volatile ServerSocket serverSocket;
 

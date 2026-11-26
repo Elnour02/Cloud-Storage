@@ -90,7 +90,7 @@ public class RequestHandler {
         }
     }
 
-    private String readHttpLine(InputStream is) throws IOException {
+    String readHttpLine(InputStream is) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();
 
         int current;
@@ -108,7 +108,7 @@ public class RequestHandler {
         return line.toString(StandardCharsets.UTF_8);
     }
 
-    private String getCookieValue(ArrayList<String> request) {
+    String getCookieValue(ArrayList<String> request) {
         for (String line : request) {
             if (line == null) 
                 continue;
@@ -129,7 +129,7 @@ public class RequestHandler {
         return null;
     }
 
-    private Long parseFolderId(String value) {
+    Long parseFolderId(String value) {
         try {
             long folderId = Long.parseLong(value);
             return folderId > 0 ? folderId : null;
@@ -139,7 +139,7 @@ public class RequestHandler {
         }
     }
 
-    private Long parseIdFromPath(String path, String suffix) {
+    Long parseIdFromPath(String path, String suffix) {
         String prefix = "/api/files/";
         if (!path.startsWith(prefix))
             return null;
@@ -157,7 +157,7 @@ public class RequestHandler {
         return parseFolderId(idPath);
     }
 
-    private String getHeaderValue(ArrayList<String> request, String name) {
+    String getHeaderValue(ArrayList<String> request, String name) {
         String prefix = name + ":";
         for (String line : request) {
             if (line.regionMatches(true, 0, prefix, 0, prefix.length()))
@@ -166,7 +166,7 @@ public class RequestHandler {
         return null;
     }
 
-	private void handleGet(OutputStream os, String path, ArrayList<String> request) {
+	void handleGet(OutputStream os, String path, ArrayList<String> request) {
         boolean validSession;
         try {
             validSession = sessionServ.validateSession(getCookieValue(request));
@@ -350,7 +350,7 @@ public class RequestHandler {
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
     }
 
-    private void handlePost(InputStream is, OutputStream os, String path, int contentLength, ArrayList<String> request) throws IOException {
+    void handlePost(InputStream is, OutputStream os, String path, int contentLength, ArrayList<String> request) throws IOException {
         if (contentLength < 0) {
             responseServ.sendTextResponse(os, "400 Bad Request", "Invalid content length", "text/plain");
             return;
