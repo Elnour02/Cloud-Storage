@@ -55,7 +55,7 @@ public class Server {
                     requestExecutor.execute(() -> reqHandler.handleRequest(s));
                 }
                 catch (RejectedExecutionException e) {
-                    System.err.println("Request rejected: server is overloaded");
+                    System.out.println("Request rejected: server is overloaded");
 
                     try {
                         s.close();
