@@ -421,4 +421,5 @@ class RequestHandlerTest {
 
         verify(response).sendTextResponse(output, "404 Not Found", "Not Found", "text/plain");
     }
+    
 }
