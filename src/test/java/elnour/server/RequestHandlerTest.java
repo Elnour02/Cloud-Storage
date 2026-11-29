@@ -1,7 +1,5 @@
 package elnour.server;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -17,6 +15,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -46,55 +46,6 @@ class RequestHandlerTest {
         session = mock(SessionService.class);
         files = mock(FileService.class);
         handler = new RequestHandler(config, response, auth, session, files);
-    }
-
-    @Test
-    void parsesCookiesWithWhitespaceAndOtherCookies() {
-        ArrayList<String> request = new ArrayList<>();
-        request.add("Cookie: theme=dark; SESSION_ID=abc=123; locale=en");
-
-        assertEquals("abc=123", handler.getCookieValue(request));
-    }
-
-    @Test
-    void missingSessionCookieReturnsNull() {
-        ArrayList<String> request = new ArrayList<>();
-        request.add("COOKIE: theme=dark");
-
-        assertNull(handler.getCookieValue(request));
-    }
-
-    @Test
-    void parsesPositiveFolderIdsOnly() {
-        assertEquals(42L, handler.parseFolderId("42"));
-        assertNull(handler.parseFolderId("0"));
-        assertNull(handler.parseFolderId("-7"));
-        assertNull(handler.parseFolderId("abc"));
-        assertNull(handler.parseFolderId(""));
-    }
-
-    @Test
-    void parsesIdsFromFilePathsAndSuffixes() {
-        assertEquals(12L, handler.parseIdFromPath("/api/files/12", null));
-        assertEquals(12L, handler.parseIdFromPath("/api/files/12/view", "/view"));
-        assertEquals(12L, handler.parseIdFromPath("/api/files/12/download", "/download"));
-        assertNull(handler.parseIdFromPath("/api/files/not-an-id", null));
-        assertNull(handler.parseIdFromPath("/other/12", null));
-        assertNull(handler.parseIdFromPath("/api/files/12/edit", "/view"));
-    }
-
-    @Test
-    void readsHttpLinesWithoutCarriageReturns() throws Exception {
-        assertEquals("GET / HTTP/1.1", handler.readHttpLine(new ByteArrayInputStream("GET / HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII))));
-        assertNull(handler.readHttpLine(new ByteArrayInputStream(new byte[0])));
-    }
-
-    @Test
-    void getHeaderValueIsCaseInsensitive() {
-        ArrayList<String> request = new ArrayList<>();
-        request.add("x-upload-path: folder%2Ffile.txt");
-
-        assertEquals("folder%2Ffile.txt", handler.getHeaderValue(request, "X-Upload-Path"));
     }
 
     @Test
@@ -150,9 +101,9 @@ class RequestHandlerTest {
     @Test
     void getUsernameReturnsJson() throws Exception {
         ArrayList<String> request = new ArrayList<>();
-        request.add("Cookie: SESSION_ID=abc");
-        when(session.validateSession("abc")).thenReturn(true);
-        when(session.getUsername("abc")).thenReturn("alice");
+        request.add("cOoKiE: theme=dark; SESSION_ID=abc=123; locale=en");
+        when(session.validateSession("abc=123")).thenReturn(true);
+        when(session.getUsername("abc=123")).thenReturn("alice");
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handleGet(output, "/api/user/me/username", request);
@@ -400,7 +351,7 @@ class RequestHandlerTest {
     void uploadMapsDatabaseError() throws Exception {
         ArrayList<String> request = new ArrayList<>();
         request.add("Cookie: SESSION_ID=abc");
-        request.add("X-Upload-Path: file.txt");
+        request.add("x-upload-path: file.txt");
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
         when(config.getMaxUploadFileSize()).thenReturn(100);
@@ -410,6 +361,21 @@ class RequestHandlerTest {
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);
 
         verify(response).sendTextResponse(output, "500 Internal Server Error", "Unable to upload file", "text/plain");
+    }
+
+    @Test
+    void handleRequestParsesHttpLinesAndDispatchesGet() throws Exception {
+        Socket socket = mock(Socket.class);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+        when(socket.getInputStream()).thenReturn(new ByteArrayInputStream(request));
+        when(socket.getOutputStream()).thenReturn(output);
+        when(socket.getInetAddress()).thenReturn(InetAddress.getLoopbackAddress());
+        when(session.validateSession(null)).thenReturn(false);
+
+        handler.handleRequest(socket);
+
+        verify(response).sendFile(output, "templates/login.html", "text/html");
     }
 
     @Test

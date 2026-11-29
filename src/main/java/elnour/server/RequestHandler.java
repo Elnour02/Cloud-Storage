@@ -90,7 +90,7 @@ public class RequestHandler {
         }
     }
 
-    String readHttpLine(InputStream is) throws IOException {
+    private String readHttpLine(InputStream is) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();
 
         int current;
@@ -108,7 +108,7 @@ public class RequestHandler {
         return line.toString(StandardCharsets.UTF_8);
     }
 
-    String getCookieValue(ArrayList<String> request) {
+    private String getCookieValue(ArrayList<String> request) {
         for (String line : request) {
             if (line == null) 
                 continue;
@@ -129,7 +129,7 @@ public class RequestHandler {
         return null;
     }
 
-    Long parseFolderId(String value) {
+    private Long parseFolderId(String value) {
         try {
             long folderId = Long.parseLong(value);
             return folderId > 0 ? folderId : null;
@@ -139,7 +139,7 @@ public class RequestHandler {
         }
     }
 
-    Long parseIdFromPath(String path, String suffix) {
+    private Long parseIdFromPath(String path, String suffix) {
         String prefix = "/api/files/";
         if (!path.startsWith(prefix))
             return null;
@@ -157,7 +157,7 @@ public class RequestHandler {
         return parseFolderId(idPath);
     }
 
-    String getHeaderValue(ArrayList<String> request, String name) {
+    private String getHeaderValue(ArrayList<String> request, String name) {
         String prefix = name + ":";
         for (String line : request) {
             if (line.regionMatches(true, 0, prefix, 0, prefix.length()))
