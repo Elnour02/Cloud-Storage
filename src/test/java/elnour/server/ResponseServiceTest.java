@@ -63,7 +63,7 @@ class ResponseServiceTest {
     @Test
     void sendsDownloadWithEncodedFilenameAndFileBytes(@TempDir Path tempDir) throws Exception {
         Path file = tempDir.resolve("download.bin");
-        byte[] fileBytes = { 0, 1, 2, 10, 13, -1 };
+        byte[] fileBytes = {0, 1, 2, 10, 13, -1};
         Files.write(file, fileBytes);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 

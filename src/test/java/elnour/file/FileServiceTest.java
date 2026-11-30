@@ -1,0 +1,300 @@
+package elnour.file;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.io.ByteArrayInputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+
+import elnour.config.Config;
+import elnour.file.FileRepository.DownloadEntry;
+import elnour.user.UserRepository;
+
+class FileServiceTest {
+
+    private FileRepository fileRepository;
+    private UserRepository userRepository;
+    private Config config;
+    private FileService fileService;
+
+    @BeforeEach
+    void setUp() {
+        fileRepository = mock(FileRepository.class);
+        userRepository = mock(UserRepository.class);
+        config = mock(Config.class);
+        fileService = new FileService(fileRepository, userRepository, config);
+    }
+
+    @Test
+    void getFolderContentsReturnsJsonShapeAndSanitizesMimeType() throws Exception {
+        OffsetDateTime modified = OffsetDateTime.parse("2026-01-02T03:04:05Z");
+        File directory = new File(10, "photos", 0, null, true, modified);
+        File document = new File(11, "notes.txt", 12, "not a mime", false, modified);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getFolderContents(42L, 7L)).thenReturn(List.of(directory, document));
+
+        List<Map<String, Object>> contents = fileService.getFolderContents("alice", 7L);
+
+        assertEquals(2, contents.size());
+        assertEquals("10", contents.get(0).get("id"));
+        assertEquals("photos", contents.get(0).get("name"));
+        assertEquals(true, contents.get(0).get("isDirectory"));
+        assertNull(contents.get(0).get("mimeType"));
+        assertEquals("11", contents.get(1).get("id"));
+        assertEquals("application/octet-stream", contents.get(1).get("mimeType"));
+        assertEquals(modified.toString(), contents.get(1).get("modifiedAt"));
+    }
+
+    @Test
+    void getFolderContentsReturnsEmptyListForUnknownUser() throws Exception {
+        when(userRepository.getUserIdByUsername("missing")).thenReturn(null);
+
+        assertTrue(fileService.getFolderContents("missing", 1L).isEmpty());
+        verifyNoInteractions(fileRepository);
+    }
+
+    @Test
+    void createFolderRejectsInvalidNamesWithoutRepositoryInteractions() throws Exception {
+        String[] invalidNames = {null, "", " ", ".", "..", "nested/folder", "nested\\folder", "line\nbreak", "x".repeat(256)};
+
+        for (String name : invalidNames)
+            assertEquals(FileService.FolderCreationResult.INVALID_NAME, fileService.createFolder("alice", 1L, name));
+
+        verifyNoInteractions(userRepository, fileRepository);
+    }
+
+    @Test
+    void createFolderMapsParentAndDuplicateResults() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.createFolder(42L, 1L, "missing-parent")).thenReturn(false);
+        when(fileRepository.createFolder(42L, 1L, "existing")).thenThrow(new SQLException("duplicate", "23505"));
+
+        assertEquals(FileService.FolderCreationResult.PARENT_NOT_FOUND, fileService.createFolder("alice", 1L, "missing-parent"));
+        assertEquals(FileService.FolderCreationResult.ALREADY_EXISTS, fileService.createFolder("alice", 1L, "existing"));
+    }
+
+    @Test
+    void createFolderCreatesValidFolderUnderExistingParent() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.createFolder(42L, 5L, "photos")).thenReturn(true);
+
+        assertEquals(FileService.FolderCreationResult.CREATED, fileService.createFolder("alice", 5L, "  photos  "));
+    }
+
+    @Test
+    void uploadFileRejectsInvalidPathsAndSizesBeforeLookups(@TempDir Path tempDir) throws Exception {
+        when(config.getMaxUploadFileSize()).thenReturn(10);
+
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, null, new ByteArrayInputStream(new byte[0]), 0, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "", new ByteArrayInputStream(new byte[0]), 0, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "file.txt", new ByteArrayInputStream(new byte[0]), -1, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "file.txt", new ByteArrayInputStream(new byte[11]), 11, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "../file.txt", new ByteArrayInputStream(new byte[0]), 0, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile(
+            "alice", 1L, "a/".repeat(101) + "file.txt", new ByteArrayInputStream(new byte[0]), 0, null));
+
+        verifyNoInteractions(userRepository, fileRepository);
+    }
+
+    @Test
+    void uploadFileWritesAndStoresFileAndReturnsUploaded(@TempDir Path tempDir) throws Exception {
+        byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
+        when(config.getMaxUploadFileSize()).thenReturn(100);
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
+        when(fileRepository.uploadFile(
+            eq(42L), eq(7L), eq(List.of()), eq("hello.txt"), eq(5L),anyString(), anyString())).thenReturn(FileRepository.UploadResult.UPLOADED);
+
+        FileService.UploadResult result = fileService.uploadFile("alice", null, "hello.txt", new ByteArrayInputStream(bytes), bytes.length, "text/plain");
+
+        assertEquals(FileService.UploadResult.UPLOADED, result);
+        ArgumentCaptor<String> storageKey = ArgumentCaptor.forClass(String.class);
+        verify(fileRepository).uploadFile(eq(42L), eq(7L), eq(List.of()), eq("hello.txt"), eq(5L), eq("text/plain"), storageKey.capture());
+        assertTrue(storageKey.getValue().matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.txt"));
+        assertArrayEquals(bytes, Files.readAllBytes(tempDir.resolve(storageKey.getValue())));
+    }
+
+    @Test
+    void uploadFileThrowsAndCleansTemporaryFileForIncompleteInput(@TempDir Path tempDir) throws Exception {
+        when(config.getMaxUploadFileSize()).thenReturn(100);
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
+
+        assertThrows(EOFException.class, () -> fileService.uploadFile(
+                "alice", null, "short.txt",
+                new ByteArrayInputStream(new byte[] { 1, 2, 3 }), 5, "text/plain"
+        ));
+
+        verify(fileRepository, never()).uploadFile(
+                anyLong(), anyLong(), anyList(), anyString(),
+                anyLong(), anyString(), anyString()
+        );
+        try (var entries = Files.list(tempDir)) {
+            assertFalse(entries.findFirst().isPresent());
+        }
+    }
+
+    @Test
+    void uploadFileDeletesStoredFileWhenRepositoryReportsDuplicate(@TempDir Path tempDir) throws Exception {
+        byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
+        when(config.getMaxUploadFileSize()).thenReturn(100);
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
+        when(fileRepository.uploadFile(
+                eq(42L), eq(7L), eq(List.of("folder")), eq("hello.txt"), eq(5L),
+                anyString(), anyString()
+        )).thenReturn(FileRepository.UploadResult.ALREADY_EXISTS);
+
+        assertEquals(FileService.UploadResult.ALREADY_EXISTS, fileService.uploadFile(
+                "alice", null, "folder/hello.txt", new ByteArrayInputStream(bytes), bytes.length, "text/plain"));
+
+        try (var entries = Files.list(tempDir)) {
+            assertFalse(entries.findFirst().isPresent());
+        }
+    }
+
+    @Test
+    void createDownloadReturnsRegularFileAndPermanentDownload(@TempDir Path tempDir) throws Exception {
+        byte[] bytes = { 1, 2, 3 };
+        String key = "550e8400-e29b-41d4-a716-446655440000.bin";
+        Files.write(tempDir.resolve(key), bytes);
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getDownloadTree(42L, 11L)).thenReturn(List.of(new DownloadEntry("archive.bin", key, "application/octet-stream", false)));
+
+        try (FileService.Download download = fileService.createDownload("alice", 11L)) {
+            assertNotNull(download);
+            assertEquals("archive.bin", download.fileName());
+            assertEquals("application/octet-stream", download.contentType());
+            assertFalse(download.temporary());
+            assertArrayEquals(bytes, Files.readAllBytes(download.path()));
+        }
+        assertTrue(Files.exists(tempDir.resolve(key)));
+    }
+
+    @Test
+    void createDownloadRejectsUnsafeStorageKey(@TempDir Path tempDir) throws Exception {
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getDownloadTree(42L, 11L)).thenReturn(List.of(new DownloadEntry("archive.bin", "../outside.bin", "application/octet-stream", false)));
+
+        assertThrows(IOException.class, () -> fileService.createDownload("alice", 11L));
+    }
+
+    @Test
+    void createDownloadCreatesFolderZipAndCloseDeletesIt(@TempDir Path tempDir) throws Exception {
+        String key = "550e8400-e29b-41d4-a716-446655440001.txt";
+        Files.writeString(tempDir.resolve(key), "nested contents");
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getDownloadTree(42L, 12L)).thenReturn(List.of(
+                new DownloadEntry("Photos", null, null, true),
+                new DownloadEntry("Photos/nested.txt", key, "text/plain", false)
+        ));
+
+        try (FileService.Download download = fileService.createDownload("alice", 12L)) {
+            assertNotNull(download);
+            assertEquals("Photos.zip", download.fileName());
+            assertEquals("application/zip", download.contentType());
+            assertTrue(download.temporary());
+
+            try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(download.path()))) {
+                ZipEntry folder = zip.getNextEntry();
+                assertEquals("Photos/", folder.getName());
+                ZipEntry file = zip.getNextEntry();
+                assertEquals("Photos/nested.txt", file.getName());
+                assertEquals("nested contents", new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+
+        try (var entries = Files.list(tempDir)) {
+            assertTrue(entries.noneMatch(path -> path.getFileName().toString().endsWith(".zip")));
+        }
+    }
+
+    @Test
+    void createDownloadRejectsUnsafeArchiveNames(@TempDir Path tempDir) throws Exception {
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getDownloadTree(42L, 12L)).thenReturn(List.of(new DownloadEntry("../Photos", null, null, true)));
+
+        assertThrows(IOException.class, () -> fileService.createDownload("alice", 12L));
+    }
+
+    @Test
+    void createPreviewNormalizesTextMimeTypeAndRejectsDirectories(@TempDir Path tempDir) throws Exception {
+        String key = "550e8400-e29b-41d4-a716-446655440002.txt";
+        Files.writeString(tempDir.resolve(key), "preview");
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getDownloadTree(42L, 20L)).thenReturn(List.of(new DownloadEntry("preview.txt", key, "text/html", false)));
+        when(fileRepository.getDownloadTree(42L, 21L)).thenReturn(List.of(new DownloadEntry("folder", null, null, true)));
+
+        FileService.Download preview = fileService.createPreview("alice", 20L);
+        assertNotNull(preview);
+        assertEquals("text/plain", preview.contentType());
+        assertFalse(preview.temporary());
+
+        assertNull(fileService.createPreview("alice", 21L));
+    }
+
+    @Test
+    void deleteStaleUploadArtifactsDeletesOnlyEligibleOldFiles(@TempDir Path tempDir) throws Exception {
+        Instant now = Instant.parse("2026-02-01T00:00:00Z");
+        Instant old = now.minusSeconds(7200);
+        String referencedKey = UUID.randomUUID().toString() + ".txt";
+
+        Path temporary = Files.write(tempDir.resolve(".upload-test.tmp"), new byte[] { 1 });
+        Path orphan = Files.write(tempDir.resolve(UUID.randomUUID() + ".bin"), new byte[] { 2 });
+        Path referenced = Files.write(tempDir.resolve(referencedKey), new byte[] { 3 });
+        Path currentOrphan = Files.write(tempDir.resolve(UUID.randomUUID() + ".bin"), new byte[] { 4 });
+
+        Files.setLastModifiedTime(temporary, FileTime.from(old));
+        Files.setLastModifiedTime(orphan, FileTime.from(old));
+        Files.setLastModifiedTime(referenced, FileTime.from(old));
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(fileRepository.getStoredFileKeys()).thenReturn(Set.of(referencedKey));
+
+        assertEquals(2, fileService.deleteStaleUploadArtifacts(now.minusSeconds(3600)));
+        assertFalse(Files.exists(temporary));
+        assertFalse(Files.exists(orphan));
+        assertTrue(Files.exists(referenced));
+        assertTrue(Files.exists(currentOrphan));
+    }
+}
