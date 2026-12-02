@@ -44,6 +44,131 @@ function openFile(file, currentPathSegments) {
         window.location.assign(`/api/files/${encodeURIComponent(file.id)}/download`);
 }
 
+function createFileIcon() {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    icon.classList.add("item-icon", "file-icon");
+
+    const iconPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    iconPath.setAttribute("d", "M6 3h8l5 5v13H6z");
+    icon.append(iconPath);
+
+    const fileDetails = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    fileDetails.setAttribute("d", "M14 3v5h5M9 12h7M9 15h7M9 18h4");
+    icon.append(fileDetails);
+    return icon;
+}
+
+function createVideoThumbnail(file) {
+    const wrapper = document.createElement("span");
+    wrapper.className = "video-thumbnail-wrapper";
+    wrapper.setAttribute("aria-hidden", "true");
+
+    const video = document.createElement("video");
+    video.className = "image-thumbnail video-thumbnail";
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    video.draggable = false;
+
+    let thumbnailCreated = false;
+    const fallbackToFileIcon = () => {
+        if (!wrapper.isConnected)
+            return;
+        wrapper.replaceWith(createFileIcon());
+    };
+
+    video.addEventListener("error", fallbackToFileIcon, { once: true });
+    video.addEventListener("loadedmetadata", () => {
+        if (Number.isFinite(video.duration) && video.duration > 0)
+            video.currentTime = Math.min(1, video.duration / 2);
+        else
+            video.currentTime = 0;
+    }, { once: true });
+    const captureThumbnail = () => {
+        if (thumbnailCreated || !wrapper.isConnected)
+            return;
+
+        thumbnailCreated = true;
+        const canvas = document.createElement("canvas");
+        canvas.width = 72;
+        canvas.height = 72;
+        const context = canvas.getContext("2d");
+        if (!context) {
+            fallbackToFileIcon();
+            return;
+        }
+
+        try {
+            const sourceWidth = video.videoWidth;
+            const sourceHeight = video.videoHeight;
+            if (sourceWidth === 0 || sourceHeight === 0) {
+                fallbackToFileIcon();
+                return;
+            }
+
+            const scale = Math.max(canvas.width / sourceWidth, canvas.height / sourceHeight);
+            const drawWidth = sourceWidth * scale;
+            const drawHeight = sourceHeight * scale;
+            context.drawImage(
+                video,
+                (canvas.width - drawWidth) / 2,
+                (canvas.height - drawHeight) / 2,
+                drawWidth,
+                drawHeight
+            );
+            canvas.toBlob((blob) => {
+                if (!blob) {
+                    fallbackToFileIcon();
+                    return;
+                }
+
+                const thumbnail = document.createElement("img");
+                thumbnail.className = "image-thumbnail";
+                thumbnail.alt = "";
+                thumbnail.loading = "lazy";
+                thumbnail.decoding = "async";
+                thumbnail.draggable = false;
+                thumbnail.src = URL.createObjectURL(blob);
+                video.replaceWith(thumbnail);
+                thumbnail.addEventListener("load", () => URL.revokeObjectURL(thumbnail.src), { once: true });
+            }, "image/jpeg", 0.82);
+        }
+        catch {
+            fallbackToFileIcon();
+        }
+    };
+    video.addEventListener("seeked", () => {
+        const capturePresentedFrame = () => {
+            if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+                video.addEventListener("loadeddata", () => {
+                    requestAnimationFrame(captureThumbnail);
+                }, { once: true });
+                return;
+            }
+
+            if (typeof video.requestVideoFrameCallback === "function")
+                video.requestVideoFrameCallback(captureThumbnail);
+            else
+                requestAnimationFrame(() => requestAnimationFrame(captureThumbnail));
+        };
+        capturePresentedFrame();
+    }, { once: true });
+
+    const playIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    playIcon.classList.add("video-play-icon");
+    playIcon.setAttribute("viewBox", "0 0 24 24");
+    playIcon.setAttribute("aria-hidden", "true");
+    const playPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    playPath.setAttribute("d", "M8 5.5v13l10-6.5z");
+    playIcon.append(playPath);
+
+    wrapper.append(video, playIcon);
+    video.src = `/api/files/${encodeURIComponent(file.id)}/view`;
+    return wrapper;
+}
+
 function createFileRow(file, currentPathSegments, navigateToPath) {
     const row = document.createElement("div");
     row.className = "file-row";
@@ -76,23 +201,36 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
     nameCell.className = "file-name";
     nameCell.setAttribute("role", "cell");
 
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("viewBox", "0 0 24 24");
-    icon.setAttribute("aria-hidden", "true");
-    icon.classList.add("item-icon", file.isDirectory ? "folder-icon" : "file-icon");
-
-    const iconPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    iconPath.setAttribute(
+    let icon;
+    if (file.isDirectory) {
+        icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("aria-hidden", "true");
+        icon.classList.add("item-icon", "folder-icon");
+        const iconPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        iconPath.setAttribute(
             "d",
-            file.isDirectory
-            ? "M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"
-            : "M6 3h8l5 5v13H6z"
-    );
-    icon.append(iconPath);
-    if (!file.isDirectory) {
-        const fileDetails = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        fileDetails.setAttribute("d", "M14 3v5h5M9 12h7M9 15h7M9 18h4");
-        icon.append(fileDetails);
+            "M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"
+        );
+        icon.append(iconPath);
+    }
+    else if (file.mimeType.startsWith("image/")) {
+        icon = document.createElement("img");
+        icon.className = "item-icon image-thumbnail";
+        icon.alt = "";
+        icon.loading = "lazy";
+        icon.decoding = "async";
+        icon.draggable = false;
+        icon.addEventListener("error", () => {
+            icon.replaceWith(createFileIcon());
+        }, { once: true });
+        icon.src = `/api/files/${encodeURIComponent(file.id)}/view`;
+    }
+    else if (file.mimeType.startsWith("video/")) {
+        icon = createVideoThumbnail(file);
+    }
+    else {
+        icon = createFileIcon();
     }
 
     const fileName = document.createElement("span");

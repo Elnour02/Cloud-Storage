@@ -647,14 +647,62 @@ body {
 }
 
 .item-icon {
-    width: 32px;
-    height: 32px;
-    flex: 0 0 32px;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
     fill: none;
     stroke: currentColor;
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-width: 1.6;
+}
+
+.image-thumbnail {
+    display: block;
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+    object-fit: cover;
+    background-color: #303030;
+    border-radius: 4px;
+}
+
+.video-thumbnail {
+    pointer-events: none;
+}
+
+.video-thumbnail-wrapper {
+    position: relative;
+    display: inline-flex;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background-color: #303030;
+    border-radius: 4px;
+}
+
+.video-thumbnail-wrapper .image-thumbnail {
+    width: 100%;
+    height: 100%;
+    flex: 0 0 100%;
+    border-radius: 0;
+}
+
+.video-play-icon {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 20px;
+    height: 20px;
+    padding: 3px;
+    fill: rgba(255, 255, 255, 0.88);
+    background-color: rgba(0, 0, 0, 0.38);
+    border-radius: 50%;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
 }
 
 .folder-icon {
