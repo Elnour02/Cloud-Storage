@@ -14,8 +14,8 @@ RUN mvn -B package -DskipTests dependency:copy-dependencies \
 FROM eclipse-temurin:25-jre
 WORKDIR /app
 
-COPY --from=build /workspace/target/cloudServer-1.0-SNAPSHOT.jar /app/app.jar
+COPY --from=build /workspace/target/cloud-storage-1.0-SNAPSHOT.jar /app/app.jar
 COPY --from=build /workspace/target/dependency /app/dependency
 
 EXPOSE 8080
-ENTRYPOINT ["java", "-cp", "/app/app.jar:/app/dependency/*", "elnour.Main"]
+ENTRYPOINT ["java", "-cp", "/app/app.jar:/app/dependency/*", "io.github.elnour02.cloudstorage.Main"]

@@ -1,0 +1,161 @@
+package io.github.elnour02.cloudstorage.server;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class ResponseService {
+
+    public void sendFile(OutputStream os, String resourceName, String contentType) {
+        try {
+            InputStream resource = Server.class.getClassLoader().getResourceAsStream(resourceName);
+
+            if (resource == null) {
+                sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
+                return;
+            }
+
+            byte[] data = resource.readAllBytes();
+
+            String response =
+                    "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Length: " + data.length + "\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            os.write(data);
+            os.flush();
+        } 
+        catch (IOException e) {
+            System.err.println("Send static file error: " + e);
+        }
+    }
+    
+    public void sendTextResponseWithCookie(OutputStream os, String status, String message, String cookie, String contentType) {
+
+        try {
+            byte[] body = message.getBytes(StandardCharsets.UTF_8);
+
+            String headers =
+                    "HTTP/1.1 " + status + "\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Length: " + body.length + "\r\n"
+                    + "Set-Cookie: " + cookie + "\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(headers.getBytes(StandardCharsets.US_ASCII));
+            os.write(body);
+            os.flush();
+
+        } 
+        catch (IOException e) {
+            System.err.println("Send response error: " + e);
+        }
+    }
+
+    public void sendTextResponse(OutputStream os, String status, String message, String contentType) {
+        try {
+            byte[] data = message.getBytes(StandardCharsets.UTF_8);
+
+            String response =
+                    "HTTP/1.1 " + status + "\r\n"
+                    + "Content-Type: " + contentType + "; charset=UTF-8\r\n"
+                    + "Content-Length: " + data.length + "\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            os.write(data);
+            os.flush();
+        } 
+        catch (IOException e) {
+            System.err.println("Send text response error: " + e);
+        }
+    }
+
+    public void sendDownloadResponse(OutputStream os, Path filePath, String fileName, String contentType) {
+        try (InputStream input = Files.newInputStream(filePath)) {
+            long contentLength = Files.size(filePath);
+            String response =
+                    "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Disposition: attachment; filename*=UTF-8''" + encodeHeaderFilename(fileName) + "\r\n"
+                    + "Content-Length: " + contentLength + "\r\n"
+                    + "X-Content-Type-Options: nosniff\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            input.transferTo(os);
+            os.flush();
+        }
+        catch (IOException e) {
+            System.err.println("Send file download error: " + e);
+        }
+    }
+
+    public void sendInlineResponse(OutputStream os, Path filePath, String fileName, String contentType) {
+        try (InputStream input = Files.newInputStream(filePath)) {
+            long contentLength = Files.size(filePath);
+            String response =
+                    "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Disposition: inline; filename*=UTF-8''" + encodeHeaderFilename(fileName) + "\r\n"
+                    + "Content-Length: " + contentLength + "\r\n"
+                    + "Content-Security-Policy: sandbox; default-src 'none'\r\n"
+                    + "X-Content-Type-Options: nosniff\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            input.transferTo(os);
+            os.flush();
+        }
+        catch (IOException e) {
+            System.err.println("Send file preview error: " + e);
+        }
+    }
+
+    public void sendRedirect(OutputStream os, String location) {
+        try {
+            String response =
+                    "HTTP/1.1 302 Found\r\n"
+                    + "Location: " + location + "\r\n"
+                    + "Content-Length: 0\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+        }
+        catch (IOException e) {
+            System.err.println("Send redirect error: " + e);
+        }
+    }
+
+    private String encodeHeaderFilename(String fileName) {
+        StringBuilder encoded = new StringBuilder();
+        for (byte value : fileName.getBytes(StandardCharsets.UTF_8)) {
+            int unsignedValue = value & 0xff;
+            if ((unsignedValue >= 'a' && unsignedValue <= 'z')
+                    || (unsignedValue >= 'A' && unsignedValue <= 'Z')
+                    || (unsignedValue >= '0' && unsignedValue <= '9')
+                    || "!#$&+-.^_`|~".indexOf(unsignedValue) >= 0) {
+                encoded.append((char) unsignedValue);
+            }
+            else {
+                encoded.append('%');
+                encoded.append("0123456789ABCDEF".charAt(unsignedValue >>> 4));
+                encoded.append("0123456789ABCDEF".charAt(unsignedValue & 0x0f));
+            }
+        }
+        return encoded.toString();
+    }
+    
+}
