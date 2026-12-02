@@ -784,6 +784,23 @@ body {
 }
 
 @media (max-width: 640px) {
+    .left-panel {
+        position: fixed;
+        inset: 45px 0 0;
+        z-index: 2;
+        width: auto;
+        flex: none;
+    }
+
+    .page-content.panel-hidden .left-panel {
+        display: none;
+    }
+
+    .panel-toggle {
+        position: absolute;
+        z-index: 3;
+    }
+
     .file-list-header,
     .file-row,
     .directory-summary {
@@ -802,5 +819,50 @@ body {
     .file-row > :nth-child(3),
     .directory-summary > :nth-child(3) {
         text-align: right;
+    }
+}
+
+@media (min-width: 641px) and (max-width: 1000px) and (max-height: 500px) and (orientation: landscape) {
+    .page-content:not(.panel-hidden) .file-list-header,
+    .page-content:not(.panel-hidden) .file-row,
+    .page-content:not(.panel-hidden) .directory-summary {
+        grid-template-columns: minmax(0, 1fr) minmax(90px, 140px) minmax(64px, 80px) 32px;
+        column-gap: 12px;
+        padding: 0 12px;
+    }
+}
+
+@media (max-width: 640px), (min-width: 641px) and (max-width: 1000px) and (max-height: 500px) and (orientation: landscape) {
+    .workspace-toolbar {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-areas:
+            "new search"
+            "breadcrumb breadcrumb";
+        gap: 14px 12px;
+        padding: 8px 12px 0;
+    }
+
+    .page-content.panel-hidden .workspace-toolbar {
+        padding-left: 12px;
+    }
+
+    .new-menu-container {
+        grid-area: new;
+    }
+
+    .page-content.panel-hidden .new-menu-container {
+        padding-left: 44px;
+    }
+
+    .workspace-search {
+        grid-area: search;
+        width: auto;
+        min-width: 0;
+    }
+
+    .breadcrumb-bar {
+        grid-area: breadcrumb;
+        min-height: 34px;
     }
 }

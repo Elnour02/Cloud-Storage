@@ -26,7 +26,7 @@ const modeButtons = document.querySelectorAll(".side-panel-button");
 const breadcrumbs = document.querySelector(".breadcrumbs");
 const fileBrowser = document.querySelector(".file-browser");
 const fileListBody = document.querySelector(".file-list-body");
-const narrowViewport = window.matchMedia("(max-width: 800px)");
+const narrowViewport = window.matchMedia("(max-width: 800px), (max-width: 1000px) and (max-height: 500px) and (orientation: landscape)");
 
 if (
     !(pageContent instanceof HTMLElement) ||
