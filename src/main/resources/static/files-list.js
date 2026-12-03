@@ -1,5 +1,17 @@
 import { getBrowserPath } from "/static/files-navigation.js";
 
+export function closeFileActionsMenu(menu) {
+    if (typeof menu.hidePopover === "function" && menu.matches(":popover-open"))
+        menu.hidePopover();
+
+    menu.hidden = true;
+    menu.style.removeProperty("--menu-top");
+    menu.style.removeProperty("--menu-left");
+    menu.style.removeProperty("--menu-max-height");
+    menu.style.removeProperty("--menu-max-width");
+    menu.previousElementSibling?.setAttribute("aria-expanded", "false");
+}
+
 export function isPreviewableMimeType(mimeType) {
     return typeof mimeType === "string" && (
         mimeType.startsWith("image/") ||
@@ -263,6 +275,7 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
     const actionsMenu = document.createElement("div");
     actionsMenu.className = "new-menu file-row-actions-menu";
     actionsMenu.setAttribute("aria-label", `Actions for ${file.name}`);
+    actionsMenu.setAttribute("popover", "manual");
     actionsMenu.hidden = true;
 
     const fileActions = [
@@ -288,8 +301,7 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
         option.append(optionIcon, optionLabel);
         option.addEventListener("click", (event) => {
             event.stopPropagation();
-            actionsMenu.hidden = true;
-            actionsButton.setAttribute("aria-expanded", "false");
+            closeFileActionsMenu(actionsMenu);
             actionsButton.focus();
             if (label === "Download")
                 window.location.assign(`/api/files/${encodeURIComponent(file.id)}/download`);
@@ -300,16 +312,36 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
     actionsButton.addEventListener("click", () => {
         const isOpen = !actionsMenu.hidden;
         const fileList = actionsCell.closest(".file-list-body");
-        fileList?.querySelectorAll(".file-row-actions-menu").forEach((menu) => {
-            menu.hidden = true;
-            menu.previousElementSibling?.setAttribute("aria-expanded", "false");
-        });
+        fileList?.querySelectorAll(".file-row-actions-menu").forEach(closeFileActionsMenu);
         if (!isOpen) {
-            const rowBounds = row.getBoundingClientRect();
-            actionsMenu.classList.toggle(
-                "opens-above",
-                rowBounds.top + rowBounds.height / 2 > window.innerHeight / 2
-            );
+            actionsMenu.hidden = false;
+
+            const viewport = window.visualViewport;
+            const viewportLeft = viewport?.offsetLeft ?? 0;
+            const viewportTop = viewport?.offsetTop ?? 0;
+            const viewportWidth = viewport?.width ?? window.innerWidth;
+            const viewportHeight = viewport?.height ?? window.innerHeight;
+            const margin = 8;
+            const gap = 8;
+            const buttonBounds = actionsButton.getBoundingClientRect();
+            actionsMenu.style.setProperty("--menu-max-width", `${viewportWidth - margin * 2}px`);
+            actionsMenu.style.setProperty("--menu-max-height", `${viewportHeight - margin * 2}px`);
+            actionsMenu.style.setProperty("--menu-top", `${viewportTop + margin}px`);
+            actionsMenu.style.setProperty("--menu-left", `${viewportLeft + margin}px`);
+
+            if (typeof actionsMenu.showPopover === "function")
+                actionsMenu.showPopover();
+
+            const menuBounds = actionsMenu.getBoundingClientRect();
+            const availableBelow = viewportTop + viewportHeight - margin - buttonBounds.bottom - gap;
+            const availableAbove = buttonBounds.top - gap - viewportTop - margin;
+            const opensAbove = menuBounds.height > availableBelow && availableAbove > availableBelow;
+            const maxTop = viewportTop + viewportHeight - margin - menuBounds.height;
+            const top = Math.min(Math.max(opensAbove ? buttonBounds.top - menuBounds.height - gap : buttonBounds.bottom + gap, viewportTop + margin), maxTop);
+            const maxLeft = viewportLeft + viewportWidth - margin - menuBounds.width;
+            const left = Math.min(Math.max(buttonBounds.right - menuBounds.width, viewportLeft + margin), maxLeft);
+            actionsMenu.style.setProperty("--menu-top", `${top}px`);
+            actionsMenu.style.setProperty("--menu-left", `${left}px`);
         }
         actionsMenu.hidden = isOpen;
         actionsButton.setAttribute("aria-expanded", String(!isOpen));

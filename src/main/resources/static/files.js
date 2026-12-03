@@ -1,5 +1,5 @@
 import { getBrowserPath, getPathSegmentsFromLocation, renderBreadcrumbs } from "/static/files-navigation.js";
-import { loadFiles, showFileListMessage } from "/static/files-list.js";
+import { closeFileActionsMenu, loadFiles, showFileListMessage } from "/static/files-list.js";
 
 const pageContent = document.querySelector(".page-content");
 const panelToggle = document.querySelector(".panel-toggle");
@@ -27,6 +27,7 @@ const breadcrumbs = document.querySelector(".breadcrumbs");
 const fileBrowser = document.querySelector(".file-browser");
 const fileListBody = document.querySelector(".file-list-body");
 const narrowViewport = window.matchMedia("(max-width: 800px), (max-width: 1000px) and (max-height: 500px) and (orientation: landscape)");
+const portraitPhone = window.matchMedia("(max-width: 640px) and (orientation: portrait)");
 
 if (
     !(pageContent instanceof HTMLElement) ||
@@ -277,19 +278,23 @@ document.addEventListener("click", (event) => {
 
     const clickedActionCell = event.target instanceof Element ? event.target.closest(".file-row-action-cell") : null;
     fileListBody.querySelectorAll(".file-row-actions-menu:not([hidden])").forEach((menu) => {
-        if (menu.parentElement !== clickedActionCell) {
-            menu.hidden = true;
-            menu.previousElementSibling?.setAttribute("aria-expanded", "false");
-        }
+        if (menu.parentElement !== clickedActionCell)
+            closeFileActionsMenu(menu);
     });
 });
+
+document.addEventListener("scroll", (event) => {
+    if (event.target instanceof Element && event.target.closest(".file-row-actions-menu"))
+        return;
+
+    fileListBody.querySelectorAll(".file-row-actions-menu:not([hidden])").forEach(closeFileActionsMenu);
+}, true);
 
 document.addEventListener("keydown", (event) => {
     const openFileActionsMenu = fileListBody.querySelector(".file-row-actions-menu:not([hidden])");
     if (event.key === "Escape" && openFileActionsMenu instanceof HTMLElement) {
-        openFileActionsMenu.hidden = true;
+        closeFileActionsMenu(openFileActionsMenu);
         const actionsButton = openFileActionsMenu.previousElementSibling;
-        actionsButton?.setAttribute("aria-expanded", "false");
         if (actionsButton instanceof HTMLButtonElement)
             actionsButton.focus();
         return;
@@ -302,7 +307,10 @@ document.addEventListener("keydown", (event) => {
 });
 
 const setPanelHidden = (isHidden) => {
+    const isPortraitPanelOpen = !isHidden && portraitPhone.matches;
     pageContent.classList.toggle("panel-hidden", isHidden);
+    pageContent.classList.toggle("panel-open", isPortraitPanelOpen);
+    document.documentElement.classList.toggle("panel-open", isPortraitPanelOpen);
     panelToggle.setAttribute("aria-expanded", String(!isHidden));
     panelToggle.setAttribute("aria-label", isHidden ? "Show left panel" : "Hide left panel");
 };
@@ -315,6 +323,10 @@ panelToggle.addEventListener("click", () => {
 
 narrowViewport.addEventListener("change", (event) => {
     setPanelHidden(event.matches);
+});
+
+portraitPhone.addEventListener("change", () => {
+    setPanelHidden(pageContent.classList.contains("panel-hidden"));
 });
 
 modeButtons.forEach((button) => {
@@ -338,6 +350,11 @@ modeButtons.forEach((button) => {
         else if (currentSection === "shared-with-you") {
             renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
             showFileListMessage(fileListBody, "Content shared with you will be shown here");
+        }
+
+        if (portraitPhone.matches) {
+            setPanelHidden(true);
+            panelToggle.focus();
         }
     });
 });
