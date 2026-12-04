@@ -1,5 +1,34 @@
 import { getBrowserPath } from "/static/files-navigation.js";
 
+let thumbnailObserver = null;
+
+function disconnectThumbnailObserver() {
+    thumbnailObserver?.disconnect();
+    thumbnailObserver = null;
+}
+
+function observeVisibleThumbnails(fileListBody) {
+    thumbnailObserver = new IntersectionObserver((entries, observer) => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting || !(entry.target instanceof HTMLElement))
+                continue;
+
+            entry.target.querySelectorAll("img[data-thumbnail-src]").forEach((thumbnail) => {
+                const source = thumbnail.dataset.thumbnailSrc;
+                if (source)
+                    thumbnail.src = source;
+                delete thumbnail.dataset.thumbnailSrc;
+            });
+            observer.unobserve(entry.target);
+        }
+    }, { root: fileListBody });
+
+    fileListBody.querySelectorAll(".file-row").forEach((row) => {
+        if (row.querySelector("img[data-thumbnail-src]"))
+            thumbnailObserver.observe(row);
+    });
+}
+
 export function closeFileActionsMenu(menu) {
     if (typeof menu.hidePopover === "function" && menu.matches(":popover-open"))
         menu.hidePopover();
@@ -83,6 +112,7 @@ function createVideoThumbnail(file) {
     thumbnail.loading = "lazy";
     thumbnail.decoding = "async";
     thumbnail.draggable = false;
+    thumbnail.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
 
     const fallbackToFileIcon = () => {
         if (!wrapper.isConnected)
@@ -101,7 +131,6 @@ function createVideoThumbnail(file) {
     playIcon.append(playPath);
 
     wrapper.append(thumbnail, playIcon);
-    thumbnail.src = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
     return wrapper;
 }
 
@@ -157,10 +186,10 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
         icon.loading = "lazy";
         icon.decoding = "async";
         icon.draggable = false;
+        icon.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/view`;
         icon.addEventListener("error", () => {
             icon.replaceWith(createFileIcon());
         }, { once: true });
-        icon.src = `/api/files/${encodeURIComponent(file.id)}/view`;
     }
     else if (file.mimeType.startsWith("video/")) {
         icon = createVideoThumbnail(file);
@@ -313,6 +342,7 @@ function createDirectorySummary(files) {
 }
 
 export function showFileListMessage(fileListBody, message) {
+    disconnectThumbnailObserver();
     const messageElement = document.createElement("p");
     messageElement.className = "file-list-message";
     messageElement.setAttribute("role", "status");
@@ -321,6 +351,7 @@ export function showFileListMessage(fileListBody, message) {
 }
 
 export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath) {
+    disconnectThumbnailObserver();
     const requestedPathSegments = [...getCurrentPathSegments()];
     const requestedBrowserPath = getBrowserPath(requestedPathSegments);
     try {
@@ -364,6 +395,7 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
         }
 
         fileListBody.append(...rows, createDirectorySummary(files));
+        observeVisibleThumbnails(fileListBody);
     }
     catch (error) {
         if (getCurrentSection() !== "all-files" || getBrowserPath(getCurrentPathSegments()) !== requestedBrowserPath)
