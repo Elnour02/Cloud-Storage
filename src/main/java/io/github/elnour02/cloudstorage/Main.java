@@ -46,7 +46,8 @@ public class Main {
 
         Server server = new Server(config, requestHandler);
 
-        ScheduledExecutorService cleanupExecutor = Executors.newScheduledThreadPool(2);
+        ScheduledExecutorService cleanupExecutor = Executors.newScheduledThreadPool(3);
+
         cleanupExecutor.scheduleWithFixedDelay(() -> {
             try {
                 int deletedSessions = sessionService.deleteExpiredSessions();
@@ -56,6 +57,7 @@ public class Main {
                 System.err.println("Expired session cleanup error: " + e);
             }
         }, 0, 1, TimeUnit.DAYS);
+
         cleanupExecutor.scheduleWithFixedDelay(() -> {
             try {
                 int deletedFiles = fileService.deleteStaleUploadArtifacts(Instant.now().minus(1, ChronoUnit.DAYS));
@@ -63,6 +65,16 @@ public class Main {
             }
             catch (SQLException | IOException e) {
                 System.err.println("Stale upload artifact cleanup error: " + e);
+            }
+        }, 0, 1, TimeUnit.DAYS);
+        
+        cleanupExecutor.scheduleWithFixedDelay(() -> {
+            try {
+                int deletedFiles = fileService.deleteExpiredThumbnails(Instant.now().minus(1, ChronoUnit.DAYS));
+                System.out.println("Expired thumbnail cleanup complete; deleted " + deletedFiles + " file(s)");
+            }
+            catch (IOException e) {
+                System.err.println("Expired thumbnail cleanup error: " + e);
             }
         }, 0, 1, TimeUnit.DAYS);
 

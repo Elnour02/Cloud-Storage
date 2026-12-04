@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -275,6 +276,70 @@ class FileServiceTest {
     }
 
     @Test
+    void createVideoThumbnailCachesGeneratedThumbnailAndRejectsNonVideo(@TempDir Path tempDir) throws Exception {
+        String key = "550e8400-e29b-41d4-a716-446655440003.mp4";
+        Path videoPath = Files.writeString(tempDir.resolve(key), "video");
+        byte[] thumbnailBytes = { 1, 2, 3 };
+        AtomicInteger generationCount = new AtomicInteger();
+        FileService service = new FileService(fileRepository, userRepository, config) {
+            @Override
+            void generateVideoThumbnail(Path source, Path destination) throws IOException {
+                assertEquals(videoPath.toRealPath(), source);
+                Files.write(destination, thumbnailBytes);
+                generationCount.incrementAndGet();
+            }
+        };
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getDownloadTree(42L, 22L)).thenReturn(List.of(new DownloadEntry("clip.mp4", key, "video/mp4", false)));
+        when(fileRepository.getDownloadTree(42L, 23L)).thenReturn(List.of(new DownloadEntry("notes.pdf", "notes.pdf", "application/pdf", false)));
+
+        Path firstThumbnail = service.createVideoThumbnail("alice", 22L);
+        Path secondThumbnail = service.createVideoThumbnail("alice", 22L);
+
+        assertEquals(tempDir.resolve(".thumbnails/22.jpg"), firstThumbnail);
+        assertEquals(firstThumbnail, secondThumbnail);
+        assertArrayEquals(thumbnailBytes, Files.readAllBytes(firstThumbnail));
+        assertNull(service.createVideoThumbnail("alice", 23L));
+        assertEquals(1, generationCount.get());
+    }
+
+    @Test
+    void createVideoThumbnailUsesExpiredCacheUntilCleanupRemovesIt(@TempDir Path tempDir) throws Exception {
+        String key = "550e8400-e29b-41d4-a716-446655440004.mp4";
+        Path videoPath = Files.writeString(tempDir.resolve(key), "video");
+        AtomicInteger generationCount = new AtomicInteger();
+        FileService service = new FileService(fileRepository, userRepository, config) {
+            @Override
+            void generateVideoThumbnail(Path source, Path destination) throws IOException {
+                assertEquals(videoPath.toRealPath(), source);
+                Files.write(destination, new byte[] { (byte) generationCount.incrementAndGet() });
+            }
+        };
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getDownloadTree(42L, 24L)).thenReturn(List.of(new DownloadEntry("clip.mp4", key, "video/mp4", false)));
+
+        Path thumbnail = service.createVideoThumbnail("alice", 24L);
+        assertArrayEquals(new byte[] { 1 }, Files.readAllBytes(thumbnail));
+        Files.setLastModifiedTime(thumbnail, FileTime.from(Instant.now().minusSeconds(172800)));
+
+        Path cachedThumbnail = service.createVideoThumbnail("alice", 24L);
+
+        assertEquals(thumbnail, cachedThumbnail);
+        assertArrayEquals(new byte[] { 1 }, Files.readAllBytes(cachedThumbnail));
+        assertEquals(1, generationCount.get());
+
+        assertEquals(1, service.deleteExpiredThumbnails(Instant.now().minusSeconds(86400)));
+        assertFalse(Files.exists(thumbnail));
+
+        Path regeneratedThumbnail = service.createVideoThumbnail("alice", 24L);
+        assertEquals(thumbnail, regeneratedThumbnail);
+        assertArrayEquals(new byte[] { 2 }, Files.readAllBytes(regeneratedThumbnail));
+        assertEquals(2, generationCount.get());
+    }
+
+    @Test
     void deleteStaleUploadArtifactsDeletesOnlyEligibleOldFiles(@TempDir Path tempDir) throws Exception {
         Instant now = Instant.parse("2026-02-01T00:00:00Z");
         Instant old = now.minusSeconds(7200);
@@ -296,5 +361,24 @@ class FileServiceTest {
         assertFalse(Files.exists(orphan));
         assertTrue(Files.exists(referenced));
         assertTrue(Files.exists(currentOrphan));
+    }
+
+    @Test
+    void deleteExpiredThumbnailsDeletesOnlyMatchingOldCacheFiles(@TempDir Path tempDir) throws Exception {
+        Instant now = Instant.parse("2026-02-01T00:00:00Z");
+        Instant old = now.minusSeconds(7200);
+        Path thumbnailDirectory = Files.createDirectory(tempDir.resolve(".thumbnails"));
+        Path staleThumbnail = Files.write(thumbnailDirectory.resolve("22.jpg"), new byte[] { 1 });
+        Path currentThumbnail = Files.write(thumbnailDirectory.resolve("23.jpg"), new byte[] { 2 });
+        Path unrelatedFile = Files.write(thumbnailDirectory.resolve("not-a-thumbnail.jpg"), new byte[] { 3 });
+        Files.setLastModifiedTime(staleThumbnail, FileTime.from(old));
+        Files.setLastModifiedTime(unrelatedFile, FileTime.from(old));
+        when(config.getStoragePath()).thenReturn(tempDir);
+
+        assertEquals(1, fileService.deleteExpiredThumbnails(now.minusSeconds(3600)));
+
+        assertFalse(Files.exists(staleThumbnail));
+        assertTrue(Files.exists(currentThumbnail));
+        assertTrue(Files.exists(unrelatedFile));
     }
 }

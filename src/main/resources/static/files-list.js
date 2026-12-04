@@ -77,96 +77,20 @@ function createVideoThumbnail(file) {
     wrapper.className = "video-thumbnail-wrapper";
     wrapper.setAttribute("aria-hidden", "true");
 
-    const video = document.createElement("video");
-    video.className = "image-thumbnail video-thumbnail";
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "metadata";
-    video.draggable = false;
+    const thumbnail = document.createElement("img");
+    thumbnail.className = "image-thumbnail video-thumbnail";
+    thumbnail.alt = "";
+    thumbnail.loading = "lazy";
+    thumbnail.decoding = "async";
+    thumbnail.draggable = false;
 
-    let thumbnailCreated = false;
     const fallbackToFileIcon = () => {
         if (!wrapper.isConnected)
             return;
         wrapper.replaceWith(createFileIcon());
     };
 
-    video.addEventListener("error", fallbackToFileIcon, { once: true });
-    video.addEventListener("loadedmetadata", () => {
-        if (Number.isFinite(video.duration) && video.duration > 0)
-            video.currentTime = Math.min(1, video.duration / 2);
-        else
-            video.currentTime = 0;
-    }, { once: true });
-    const captureThumbnail = () => {
-        if (thumbnailCreated || !wrapper.isConnected)
-            return;
-
-        thumbnailCreated = true;
-        const canvas = document.createElement("canvas");
-        canvas.width = 72;
-        canvas.height = 72;
-        const context = canvas.getContext("2d");
-        if (!context) {
-            fallbackToFileIcon();
-            return;
-        }
-
-        try {
-            const sourceWidth = video.videoWidth;
-            const sourceHeight = video.videoHeight;
-            if (sourceWidth === 0 || sourceHeight === 0) {
-                fallbackToFileIcon();
-                return;
-            }
-
-            const scale = Math.max(canvas.width / sourceWidth, canvas.height / sourceHeight);
-            const drawWidth = sourceWidth * scale;
-            const drawHeight = sourceHeight * scale;
-            context.drawImage(
-                video,
-                (canvas.width - drawWidth) / 2,
-                (canvas.height - drawHeight) / 2,
-                drawWidth,
-                drawHeight
-            );
-            canvas.toBlob((blob) => {
-                if (!blob) {
-                    fallbackToFileIcon();
-                    return;
-                }
-
-                const thumbnail = document.createElement("img");
-                thumbnail.className = "image-thumbnail";
-                thumbnail.alt = "";
-                thumbnail.loading = "lazy";
-                thumbnail.decoding = "async";
-                thumbnail.draggable = false;
-                thumbnail.src = URL.createObjectURL(blob);
-                video.replaceWith(thumbnail);
-                thumbnail.addEventListener("load", () => URL.revokeObjectURL(thumbnail.src), { once: true });
-            }, "image/jpeg", 0.82);
-        }
-        catch {
-            fallbackToFileIcon();
-        }
-    };
-    video.addEventListener("seeked", () => {
-        const capturePresentedFrame = () => {
-            if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-                video.addEventListener("loadeddata", () => {
-                    requestAnimationFrame(captureThumbnail);
-                }, { once: true });
-                return;
-            }
-
-            if (typeof video.requestVideoFrameCallback === "function")
-                video.requestVideoFrameCallback(captureThumbnail);
-            else
-                requestAnimationFrame(() => requestAnimationFrame(captureThumbnail));
-        };
-        capturePresentedFrame();
-    }, { once: true });
+    thumbnail.addEventListener("error", fallbackToFileIcon, { once: true });
 
     const playIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     playIcon.classList.add("video-play-icon");
@@ -176,8 +100,8 @@ function createVideoThumbnail(file) {
     playPath.setAttribute("d", "M8 5.5v13l10-6.5z");
     playIcon.append(playPath);
 
-    wrapper.append(video, playIcon);
-    video.src = `/api/files/${encodeURIComponent(file.id)}/view`;
+    wrapper.append(thumbnail, playIcon);
+    thumbnail.src = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
     return wrapper;
 }
 
@@ -414,6 +338,9 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
         if (!Array.isArray(files))
             throw new Error("The file list response was not an array");
 
+        if (getCurrentSection() !== "all-files" || getBrowserPath(getCurrentPathSegments()) !== requestedBrowserPath)
+            return;
+
         const rows = files.map((file) => {
             if (
                 typeof file.name !== "string" ||
@@ -428,9 +355,6 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
             }
             return createFileRow(file, requestedPathSegments, navigateToPath);
         });
-
-        if (getCurrentSection() !== "all-files" || getBrowserPath(getCurrentPathSegments()) !== requestedBrowserPath)
-            return;
 
         fileListBody.replaceChildren();
 

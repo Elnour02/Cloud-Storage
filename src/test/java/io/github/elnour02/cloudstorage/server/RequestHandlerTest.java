@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 
@@ -143,6 +144,36 @@ class RequestHandlerTest {
 
         verify(response).sendTextResponse(output, "404 Not Found", "File not found", "text/plain");
         verify(files, never()).createPreview(anyString(), anyLong());
+        verify(files, never()).createVideoThumbnail(anyString(), anyLong());
+    }
+
+    @Test
+    void getThumbnailReturnsGeneratedThumbnailWhenFound() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc");
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        Path thumbnail = Path.of("/storage/.thumbnails/7.jpg");
+        when(files.createVideoThumbnail("alice", 7L)).thenReturn(thumbnail);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/api/files/7/thumbnail", request);
+
+        verify(response).sendInlineResponse(output, thumbnail, "thumbnail.jpg", "image/jpeg");
+    }
+
+    @Test
+    void getThumbnailReturnsNotFoundWhenFileIsUnavailable() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc");
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        when(files.createVideoThumbnail("alice", 7L)).thenReturn(null);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/api/files/7/thumbnail", request);
+
+        verify(response).sendTextResponse(output, "404 Not Found", "File not found", "text/plain");
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Map;
@@ -238,6 +239,32 @@ public class RequestHandler {
             catch (SQLException e) {
                 System.err.println("Get username from session error: " + e);
                 responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to get username", "text/plain");
+                return;
+            }
+
+            if (path.endsWith("/thumbnail")) {
+                Long fileId = parseIdFromPath(path, "/thumbnail");
+                if (fileId == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
+                    return;
+                }
+
+                Path thumbnail;
+                try {
+                    thumbnail = fileServ.createVideoThumbnail(username, fileId);
+                }
+                catch (java.io.IOException | java.sql.SQLException e) {
+                    System.err.println("Create video thumbnail error: " + e);
+                    responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create video thumbnail", "text/plain");
+                    return;
+                }
+
+                if (thumbnail == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
+                    return;
+                }
+
+                responseServ.sendInlineResponse(os, thumbnail, "thumbnail.jpg", "image/jpeg");
                 return;
             }
 

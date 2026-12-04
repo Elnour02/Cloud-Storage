@@ -19,6 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -54,17 +58,20 @@ public class FileService {
 
     private static final Pattern STORED_UPLOAD_FILE_NAME =
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:\\.[A-Za-z0-9]{1,32})?");
+    private static final Pattern CACHED_THUMBNAIL_FILE_NAME = Pattern.compile("[1-9]\\d*\\.jpg");
 
     private final FileRepository fileRepo;
     private final UserRepository userRepo;
     private final Config config;
     private final Tika tika;
+    private final ConcurrentHashMap<Path, CompletableFuture<Path>> thumbnailRequests;
 
     public FileService(FileRepository fileRepo, UserRepository userRepo, Config config) {
         this.fileRepo = fileRepo;
         this.userRepo = userRepo;
         this.config = config;
         this.tika = new Tika();
+        thumbnailRequests = new ConcurrentHashMap<>();
     }
 
     public ArrayList<Map<String, Object>> getFolderContents(String username, long folderId) throws SQLException {
@@ -158,6 +165,133 @@ public class FileService {
                 normalizeMimeType(file.mimeType()),
                 false
         );
+    }
+
+    public Path createVideoThumbnail(String username, long fileId) throws SQLException, IOException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return null;
+
+        List<FileRepository.DownloadEntry> entries = fileRepo.getDownloadTree(userId, fileId);
+        if (entries.isEmpty() || entries.get(0).directory())
+            return null;
+
+        FileRepository.DownloadEntry file = entries.get(0);
+        if (file.mimeType() == null || !getSafeMimeType(file.mimeType()).startsWith("video/"))
+            return null;
+
+        Path videoPath = resolveStoredFile(config.getStoragePath(), file.storageKey());
+        Path thumbnailDirectory = config.getStoragePath().resolve(".thumbnails");
+        Path thumbnailPath = thumbnailDirectory.resolve(fileId + ".jpg");
+        if (isCachedThumbnail(thumbnailPath))
+            return thumbnailPath;
+
+        CompletableFuture<Path> pendingRequest = new CompletableFuture<>();
+        CompletableFuture<Path> activeRequest = thumbnailRequests.putIfAbsent(thumbnailPath, pendingRequest);
+        if (activeRequest != null)
+            return awaitThumbnailRequest(activeRequest);
+
+        try {
+            if (isCachedThumbnail(thumbnailPath)) {
+                pendingRequest.complete(thumbnailPath);
+                return thumbnailPath;
+            }
+
+            Files.createDirectories(thumbnailDirectory);
+            Path temporaryThumbnail = Files.createTempFile(thumbnailDirectory, ".thumbnail-", ".jpg");
+            try {
+                generateVideoThumbnail(videoPath, temporaryThumbnail);
+                try {
+                    Files.move(
+                            temporaryThumbnail,
+                            thumbnailPath,
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING
+                    );
+                }
+                catch (AtomicMoveNotSupportedException e) {
+                    Files.move(temporaryThumbnail, thumbnailPath, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            catch (IOException | RuntimeException e) {
+                try {
+                    Files.deleteIfExists(temporaryThumbnail);
+                }
+                catch (IOException cleanupError) {
+                    e.addSuppressed(cleanupError);
+                }
+                throw e;
+            }
+
+            pendingRequest.complete(thumbnailPath);
+            return thumbnailPath;
+        }
+        catch (IOException | RuntimeException e) {
+            pendingRequest.completeExceptionally(e);
+            throw e;
+        }
+        finally {
+            thumbnailRequests.remove(thumbnailPath, pendingRequest);
+        }
+    }
+
+    void generateVideoThumbnail(Path videoPath, Path thumbnailPath) throws IOException {
+        Process process = new ProcessBuilder(
+                "ffmpeg",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel", "error",
+                "-protocol_whitelist", "file",
+                "-i", videoPath.toString(),
+                "-frames:v", "1",
+                "-vf", "scale=72:72:force_original_aspect_ratio=increase,crop=72:72",
+                "-threads", "1",
+                "-q:v", "3",
+                "-y", thumbnailPath.toString()
+        )
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+
+        boolean finished;
+        try {
+            finished = process.waitFor(30, TimeUnit.SECONDS);
+        }
+        catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while generating a video thumbnail", e);
+        }
+
+        if (!finished) {
+            process.destroyForcibly();
+            throw new IOException("Timed out generating a video thumbnail");
+        }
+        if (process.exitValue() != 0)
+            throw new IOException("FFmpeg failed to generate a video thumbnail");
+        if (!Files.isRegularFile(thumbnailPath) || Files.size(thumbnailPath) == 0)
+            throw new IOException("FFmpeg produced an empty video thumbnail");
+    }
+
+    private boolean isCachedThumbnail(Path thumbnailPath) throws IOException {
+        return Files.isRegularFile(thumbnailPath) && Files.size(thumbnailPath) > 0;
+    }
+
+    private Path awaitThumbnailRequest(CompletableFuture<Path> request) throws IOException {
+        try {
+            return request.get();
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for a video thumbnail", e);
+        }
+        catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException ioException)
+                throw ioException;
+            if (e.getCause() instanceof RuntimeException runtimeException)
+                throw runtimeException;
+            throw new IOException("Unable to create video thumbnail", e.getCause());
+        }
     }
 
     private Path resolveStoredFile(Path storageRoot, String storageKey) throws IOException {
@@ -265,6 +399,43 @@ public class FileService {
                         continue;
 
                     if (Files.deleteIfExists(file))
+                        deletedFiles++;
+                }
+            }
+            catch (UncheckedIOException e) {
+                throw e.getCause();
+            }
+        }
+
+        return deletedFiles;
+    }
+
+    public int deleteExpiredThumbnails(Instant olderThan) throws IOException {
+        Path storagePath = config.getStoragePath();
+        Path thumbnailDirectory = storagePath.resolve(".thumbnails");
+
+        int deletedFiles = 0;
+        
+        if (Files.notExists(thumbnailDirectory, LinkOption.NOFOLLOW_LINKS))
+            return deletedFiles;
+        if (!Files.isDirectory(thumbnailDirectory, LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Thumbnail cache path is not a directory: " + thumbnailDirectory);
+
+        try (var thumbnails = Files.list(thumbnailDirectory)) {
+            try {
+                var iterator = thumbnails.iterator();
+                while (iterator.hasNext()) {
+                    Path thumbnail = iterator.next();
+                    String fileName = thumbnail.getFileName().toString();
+
+                    if (!CACHED_THUMBNAIL_FILE_NAME.matcher(fileName).matches())
+                        continue;
+                    if (!Files.isRegularFile(thumbnail, LinkOption.NOFOLLOW_LINKS))
+                        continue;
+                    if (!Files.getLastModifiedTime(thumbnail, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(olderThan))
+                        continue;
+
+                    if (Files.deleteIfExists(thumbnail))
                         deletedFiles++;
                 }
             }
