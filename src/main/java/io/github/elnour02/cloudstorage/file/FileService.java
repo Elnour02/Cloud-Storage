@@ -41,6 +41,13 @@ public class FileService {
         ALREADY_EXISTS
     }
 
+    public enum RenameResult {
+        RENAMED,
+        INVALID_NAME,
+        FILE_NOT_FOUND,
+        ALREADY_EXISTS
+    }
+
     public enum UploadResult {
         UPLOADED,
         INVALID_PATH,
@@ -367,6 +374,39 @@ public class FileService {
         catch (SQLException e) {
             if ("23505".equals(e.getSQLState()))
                 return FolderCreationResult.ALREADY_EXISTS;
+            throw e;
+        }
+    }
+
+    public RenameResult renameItem(String username, long fileId, String requestedName) throws SQLException {
+        if (requestedName == null)
+            return RenameResult.INVALID_NAME;
+
+        String name = requestedName.strip();
+        if (!validateName(name))
+            return RenameResult.INVALID_NAME;
+
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return RenameResult.FILE_NOT_FOUND;
+
+        try {
+            Boolean isDirectory = fileRepo.getItemIsDirectory(userId, fileId);
+            if (isDirectory == null)
+                return RenameResult.FILE_NOT_FOUND;
+            if (!isDirectory && name.contains("."))
+                return RenameResult.INVALID_NAME;
+
+            if (!fileRepo.renameItem(userId, fileId, name))
+                return RenameResult.FILE_NOT_FOUND;
+
+            return RenameResult.RENAMED;
+        }
+        catch (SQLException e) {
+            if ("23505".equals(e.getSQLState()))
+                return RenameResult.ALREADY_EXISTS;
+            if ("22001".equals(e.getSQLState()))
+                return RenameResult.INVALID_NAME;
             throw e;
         }
     }

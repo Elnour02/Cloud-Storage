@@ -350,6 +350,41 @@ class RequestHandlerTest {
     }
 
     @Test
+    void renameItemMapsEveryResult() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc");
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        byte[] bytes = "{\"name\":\"Renamed\"}".getBytes(StandardCharsets.UTF_8);
+
+        for (FileService.RenameResult result : FileService.RenameResult.values()) {
+            when(files.renameItem("alice", 12L, "Renamed")).thenReturn(result);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+            handler.handlePost(new ByteArrayInputStream(bytes), output, "/api/files/12/rename", bytes.length, request);
+
+            switch (result) {
+                case RENAMED -> verify(response).sendTextResponse(output, "200 OK", "Renamed", "text/plain");
+                case INVALID_NAME -> verify(response).sendTextResponse(output, "400 Bad Request", "Invalid file or folder name", "text/plain");
+                case FILE_NOT_FOUND -> verify(response).sendTextResponse(output, "404 Not Found", "File or folder not found", "text/plain");
+                case ALREADY_EXISTS -> verify(response).sendTextResponse(output, "409 Conflict", "A file or folder with that name already exists", "text/plain");
+            }
+        }
+    }
+
+    @Test
+    void renameRejectsUnauthenticatedRequest() throws Exception {
+        when(session.validateSession(null)).thenReturn(false);
+        byte[] bytes = "{\"name\":\"Renamed\"}".getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handlePost(new ByteArrayInputStream(bytes), output, "/api/files/12/rename", bytes.length, new ArrayList<>());
+
+        verify(response).sendTextResponse(output, "401 Unauthorized", "Unauthorized", "text/plain");
+        verify(files, never()).renameItem(anyString(), anyLong(), nullable(String.class));
+    }
+
+    @Test
     void uploadRejectsOversizedRequest() throws Exception {
         ArrayList<String> request = new ArrayList<>();
         request.add("Cookie: SESSION_ID=abc");

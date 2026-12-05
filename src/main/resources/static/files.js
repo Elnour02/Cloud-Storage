@@ -18,6 +18,8 @@ const uploadError = document.querySelector(".upload-error");
 const uploadDoneButton = document.querySelector(".upload-done-button");
 const createFolderDialog = document.querySelector(".create-folder-dialog");
 const createFolderForm = document.querySelector(".create-folder-form");
+const createFolderTitle = document.querySelector("#create-folder-title");
+const folderNameLabel = document.querySelector(".folder-name-label");
 const folderNameInput = document.querySelector(".folder-name-input");
 const folderErrorMessage = document.querySelector(".folder-error-message");
 const cancelFolderButton = document.querySelector(".dialog-cancel-button");
@@ -47,6 +49,8 @@ if (
     !(uploadDoneButton instanceof HTMLButtonElement) ||
     !(createFolderDialog instanceof HTMLDialogElement) ||
     !(createFolderForm instanceof HTMLFormElement) ||
+    !(createFolderTitle instanceof HTMLHeadingElement) ||
+    !(folderNameLabel instanceof HTMLLabelElement) ||
     !(folderNameInput instanceof HTMLInputElement) ||
     !(folderErrorMessage instanceof HTMLParagraphElement) ||
     !(cancelFolderButton instanceof HTMLButtonElement) ||
@@ -61,6 +65,7 @@ if (
 
 let currentSection = "all-files";
 let currentPathSegments = getPathSegmentsFromLocation();
+let renamingFile = null;
 
 function navigateToPath(segments, updateHistory = true) {
     currentSection = "all-files";
@@ -77,7 +82,35 @@ function navigateToPath(segments, updateHistory = true) {
         window.history.pushState({}, "", browserPath);
 
     renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
-    loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath);
+    loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
+}
+
+function getFileNameWithoutExtension(name) {
+    const extensionSeparator = name.lastIndexOf(".");
+    return extensionSeparator > 0 && extensionSeparator < name.length - 1
+        ? name.slice(0, extensionSeparator)
+        : name;
+}
+
+function openRenameDialog(file) {
+    renamingFile = file;
+    createFolderTitle.textContent = `Rename ${file.isDirectory ? "folder" : "file"}`;
+    folderNameLabel.textContent = "New name";
+    folderNameInput.value = file.isDirectory ? file.name : getFileNameWithoutExtension(file.name);
+    folderNameInput.placeholder = "Enter a new name";
+    createFolderSubmitButton.textContent = "Rename";
+    clearFolderError();
+    createFolderDialog.showModal();
+    folderNameInput.focus();
+    folderNameInput.select();
+}
+
+function resetFolderDialog() {
+    renamingFile = null;
+    createFolderTitle.textContent = "Create new folder";
+    folderNameLabel.textContent = "Folder name";
+    folderNameInput.placeholder = "Enter folder name";
+    createFolderSubmitButton.textContent = "Create";
 }
 
 function setNewMenuOpen(isOpen) {
@@ -97,6 +130,7 @@ newButton.addEventListener("click", () => {
 
 newFolderButton.addEventListener("click", () => {
     setNewMenuOpen(false);
+    resetFolderDialog();
     folderNameInput.value = "";
     clearFolderError();
     createFolderDialog.showModal();
@@ -204,7 +238,7 @@ async function startUpload(input, files) {
         input.value = "";
         uploadDoneButton.hidden = false;
         if (uploadedCount > 0)
-            loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath);
+            loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
     }
 }
 
@@ -217,7 +251,27 @@ uploadProgressDialog.addEventListener("cancel", (event) => {
         event.preventDefault();
 });
 
+folderNameInput.addEventListener("beforeinput", (event) => {
+    if (
+        renamingFile &&
+        !renamingFile.isDirectory &&
+        event instanceof InputEvent &&
+        event.data?.includes(".")
+    )
+        event.preventDefault();
+});
+
 folderNameInput.addEventListener("input", () => {
+    if (renamingFile && !renamingFile.isDirectory && folderNameInput.value.includes(".")) {
+        const value = folderNameInput.value;
+        const selectionStart = folderNameInput.selectionStart;
+        folderNameInput.value = value.replaceAll(".", "");
+        if (selectionStart !== null) {
+            const nextPosition = value.slice(0, selectionStart).replaceAll(".", "").length;
+            folderNameInput.setSelectionRange(nextPosition, nextPosition);
+        }
+    }
+
     if (!folderErrorMessage.hidden)
         clearFolderError();
 });
@@ -233,7 +287,11 @@ createFolderForm.addEventListener("submit", async (event) => {
 
     try {
         const parentFolderId = currentPathSegments.at(-1)?.id;
-        const endpoint = parentFolderId ? `/api/files/${encodeURIComponent(parentFolderId)}/create` : "/api/files/create";
+        const endpoint = renamingFile
+            ? `/api/files/${encodeURIComponent(renamingFile.id)}/rename`
+            : parentFolderId
+                ? `/api/files/${encodeURIComponent(parentFolderId)}/create`
+                : "/api/files/create";
         const response = await fetch(endpoint, {
             method: "POST",
             headers: {
@@ -250,19 +308,27 @@ createFolderForm.addEventListener("submit", async (event) => {
         }
         if (!response.ok) {
             const message = await response.text();
+            if (response.status === 400 || response.status === 409) {
+                folderErrorMessage.textContent = message;
+                folderErrorMessage.hidden = false;
+                folderNameInput.setAttribute("aria-invalid", "true");
+                folderNameInput.focus();
+                return;
+            }
             throw new Error(message || `Folder creation failed with status ${response.status}`);
         }
 
         createFolderDialog.close();
-        loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath);
+        renamingFile = null;
+        loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
     }
     catch (error) {
-        console.error("Unable to create folder:", error);
+        console.error(renamingFile ? "Unable to rename file or folder:" : "Unable to create folder:", error);
         folderErrorMessage.textContent = error instanceof TypeError
-            ? "Network error while creating folder"
+            ? "Network error while saving name"
             : error instanceof Error
                 ? "Something went wrong"
-                : "Unable to create folder";
+                : "Unable to save name";
         folderErrorMessage.hidden = false;
         folderNameInput.setAttribute("aria-invalid", "true");
         folderNameInput.focus();
@@ -388,5 +454,5 @@ async function loadCurrentUser() {
 }
 
 loadCurrentUser();
-loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath);
+loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
 renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);

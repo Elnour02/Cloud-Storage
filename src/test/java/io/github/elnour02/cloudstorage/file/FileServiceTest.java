@@ -116,6 +116,57 @@ class FileServiceTest {
     }
 
     @Test
+    void renameItemRejectsInvalidNamesWithoutRepositoryInteractions() throws Exception {
+        String[] invalidNames = {null, "", " ", ".", "..", "nested/folder", "nested\\folder", "line\nbreak", "x".repeat(256)};
+
+        for (String name : invalidNames)
+            assertEquals(FileService.RenameResult.INVALID_NAME, fileService.renameItem("alice", 1L, name));
+
+        verifyNoInteractions(userRepository, fileRepository);
+    }
+
+    @Test
+    void renameItemMapsMissingAndDuplicateResults() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(false);
+        when(fileRepository.renameItem(42L, 1L, "missing")).thenReturn(false);
+        when(fileRepository.renameItem(42L, 1L, "existing")).thenThrow(new SQLException("duplicate", "23505"));
+
+        assertEquals(FileService.RenameResult.FILE_NOT_FOUND, fileService.renameItem("alice", 1L, "missing"));
+        assertEquals(FileService.RenameResult.ALREADY_EXISTS, fileService.renameItem("alice", 1L, "existing"));
+    }
+
+    @Test
+    void renameItemRejectsNamesThatExceedDatabaseLimitAfterPreservingExtension() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(false);
+        when(fileRepository.renameItem(42L, 1L, "x")).thenThrow(new SQLException("name too long", "22001"));
+
+        assertEquals(FileService.RenameResult.INVALID_NAME, fileService.renameItem("alice", 1L, "x"));
+    }
+
+    @Test
+    void renameItemRejectsPeriodsForFilesButAllowsThemForFolders() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(false, true);
+        when(fileRepository.renameItem(42L, 1L, "new.name")).thenReturn(true);
+
+        assertEquals(FileService.RenameResult.INVALID_NAME, fileService.renameItem("alice", 1L, "new.name"));
+        assertEquals(FileService.RenameResult.RENAMED, fileService.renameItem("alice", 1L, "new.name"));
+        verify(fileRepository).renameItem(42L, 1L, "new.name");
+    }
+
+    @Test
+    void renameItemUpdatesNameForOwnedItem() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getItemIsDirectory(42L, 5L)).thenReturn(false);
+        when(fileRepository.renameItem(42L, 5L, "renamed")).thenReturn(true);
+
+        assertEquals(FileService.RenameResult.RENAMED, fileService.renameItem("alice", 5L, "  renamed  "));
+        verify(fileRepository).renameItem(42L, 5L, "renamed");
+    }
+
+    @Test
     void uploadFileRejectsInvalidPathsAndSizesBeforeLookups(@TempDir Path tempDir) throws Exception {
         when(config.getMaxUploadFileSize()).thenReturn(10);
 

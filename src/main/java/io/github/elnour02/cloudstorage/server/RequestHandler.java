@@ -418,7 +418,47 @@ public class RequestHandler {
             return;
         }
 
-        if (path.equals("/api/files/create") || path.endsWith("/create")) {
+        if (path.startsWith("/api/files/") && path.endsWith("/rename")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            Long fileId = parseIdFromPath(path, "/rename");
+            if (fileId == null) {
+                responseServ.sendTextResponse(os, "404 Not Found", "File or folder not found", "text/plain");
+                return;
+            }
+
+            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+                String name = jsonObject.get("name") instanceof String value ? value : null;
+                FileService.RenameResult result = fileServ.renameItem(username, fileId, name);
+                switch (result) {
+                    case RENAMED:
+                        responseServ.sendTextResponse(os, "200 OK", "Renamed", "text/plain");
+                        break;
+
+                    case INVALID_NAME:
+                        responseServ.sendTextResponse(os, "400 Bad Request", "Invalid file or folder name", "text/plain");
+                        break;
+
+                    case FILE_NOT_FOUND:
+                        responseServ.sendTextResponse(os, "404 Not Found", "File or folder not found", "text/plain");
+                        break;
+
+                    case ALREADY_EXISTS:
+                        responseServ.sendTextResponse(os, "409 Conflict", "A file or folder with that name already exists", "text/plain");
+                        break;
+                }
+            }
+            catch (SQLException e) {
+                System.err.println("Rename file or folder error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to rename file or folder", "text/plain");
+            }
+        }
+
+        else if (path.equals("/api/files/create") || path.endsWith("/create")) {
             if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
                 return;

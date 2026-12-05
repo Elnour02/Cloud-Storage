@@ -134,7 +134,7 @@ function createVideoThumbnail(file) {
     return wrapper;
 }
 
-function createFileRow(file, currentPathSegments, navigateToPath) {
+function createFileRow(file, currentPathSegments, navigateToPath, openRenameDialog) {
     const row = document.createElement("div");
     row.className = "file-row";
     row.setAttribute("role", "row");
@@ -258,6 +258,8 @@ function createFileRow(file, currentPathSegments, navigateToPath) {
             actionsButton.focus();
             if (label === "Download")
                 window.location.assign(`/api/files/${encodeURIComponent(file.id)}/download`);
+            else if (label === "Rename")
+                openRenameDialog(file);
         });
         actionsMenu.append(option);
     }
@@ -350,7 +352,7 @@ export function showFileListMessage(fileListBody, message) {
     fileListBody.replaceChildren(messageElement);
 }
 
-export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath) {
+export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath, openRenameDialog) {
     disconnectThumbnailObserver();
     const requestedPathSegments = [...getCurrentPathSegments()];
     const requestedBrowserPath = getBrowserPath(requestedPathSegments);
@@ -384,7 +386,7 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
             ) {
                 throw new Error("The file list response contained an invalid item");
             }
-            return createFileRow(file, requestedPathSegments, navigateToPath);
+            return createFileRow(file, requestedPathSegments, navigateToPath, openRenameDialog);
         });
 
         fileListBody.replaceChildren();

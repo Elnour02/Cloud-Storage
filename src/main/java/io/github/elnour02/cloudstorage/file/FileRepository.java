@@ -102,8 +102,8 @@ public class FileRepository {
         Set<String> storageKeys = new HashSet<>();
 
         try (Connection connection = database.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql);
-                ResultSet resultSet = statement.executeQuery()) {
+            PreparedStatement statement = connection.prepareStatement(sql);
+            ResultSet resultSet = statement.executeQuery()) {
             while (resultSet.next())
                 storageKeys.add(resultSet.getString("storage_key"));
         }
@@ -126,6 +126,47 @@ public class FileRepository {
                 statement.setLong(3, folderId);
                 statement.setLong(4, userId);
                 return statement.executeUpdate() > 0;
+            }
+        }
+    }
+
+    public boolean renameItem(long userId, long fileId, String name) throws SQLException {
+        String sql = """
+                UPDATE files
+                SET name = CASE
+                        WHEN is_directory THEN ?
+                        WHEN position('.' in name) > 1 AND position('.' in reverse(name)) > 1
+                            THEN ? || substring(name from char_length(name) - position('.' in reverse(name)) + 1)
+                        ELSE ?
+                    END,
+                    modified_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND owner_id = ? AND parent_id IS NOT NULL
+                """;
+
+        try (Connection connection = database.getConnection();
+            PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, name);
+            statement.setString(2, name);
+            statement.setString(3, name);
+            statement.setLong(4, fileId);
+            statement.setLong(5, userId);
+            return statement.executeUpdate() > 0;
+        }
+    }
+
+    public Boolean getItemIsDirectory(long userId, long fileId) throws SQLException {
+        String sql = """
+                SELECT is_directory
+                FROM files
+                WHERE id = ? AND owner_id = ? AND parent_id IS NOT NULL
+                """;
+
+        try (Connection connection = database.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, fileId);
+            statement.setLong(2, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getBoolean("is_directory") : null;
             }
         }
     }
