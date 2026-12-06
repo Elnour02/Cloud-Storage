@@ -19,8 +19,8 @@ public class Database implements AutoCloseable {
         poolConfig.setUsername(config.getDatabaseUser());
         poolConfig.setPassword(config.getDatabasePassword());
 
-        poolConfig.setMaximumPoolSize(10);
-        poolConfig.setMinimumIdle(2);
+        poolConfig.setMaximumPoolSize(config.getDbMaxPoolSize());
+        poolConfig.setMinimumIdle(config.getDbMinIdle());
 
         dataSource = new HikariDataSource(poolConfig);
     }

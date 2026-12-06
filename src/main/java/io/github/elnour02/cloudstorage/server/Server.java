@@ -24,8 +24,8 @@ public class Server {
 
     public void start() {
         int availableProcessors = Runtime.getRuntime().availableProcessors();
-        int workerCount = Math.max(2, availableProcessors * 2);
-        int queueCapacity = 100;
+        int workerCount = Math.max(config.getMinWorkers(), availableProcessors * config.getWorkersPerProcessor());
+        int queueCapacity = config.getQueueCapacity();
 
         ThreadPoolExecutor requestExecutor = new ThreadPoolExecutor(
                 workerCount,
