@@ -5,7 +5,9 @@ const closeButton = document.querySelector(".preview-close");
 const previousButton = document.querySelector(".preview-previous");
 const nextButton = document.querySelector(".preview-next");
 const message = document.querySelector(".preview-message");
+const stage = document.querySelector(".preview-stage");
 const textPreview = document.querySelector(".preview-text");
+const pdfPreview = document.querySelector(".preview-pdf");
 const frame = document.querySelector(".preview-frame");
 const image = document.querySelector(".preview-image");
 const video = document.querySelector(".preview-video");
@@ -17,7 +19,9 @@ if (
     !(previousButton instanceof HTMLButtonElement) ||
     !(nextButton instanceof HTMLButtonElement) ||
     !(message instanceof HTMLParagraphElement) ||
+    !(stage instanceof HTMLElement) ||
     !(textPreview instanceof HTMLPreElement) ||
+    !(pdfPreview instanceof HTMLDivElement) ||
     !(frame instanceof HTMLIFrameElement) ||
     !(image instanceof HTMLImageElement) ||
     !(video instanceof HTMLVideoElement)
@@ -32,6 +36,11 @@ let files = [];
 let currentIndex = -1;
 let returnPath = null;
 let textRequestController = null;
+let pdfRequestController = null;
+let pdfLoadingTask = null;
+let pdfPageObserver = null;
+let pdfLoadId = 0;
+const pdfRenderTasks = new Set();
 
 function updateReturnLocation(fileId) {
     if (!returnPath)
@@ -65,12 +74,64 @@ function loadReturnLocation() {
     }
 }
 
+function resetPdfPreview() {
+    pdfLoadId += 1;
+    pdfRequestController?.abort();
+    pdfRequestController = null;
+    pdfPageObserver?.disconnect();
+    pdfPageObserver = null;
+
+    pdfRenderTasks.forEach((task) => task.cancel());
+    pdfRenderTasks.clear();
+
+    if (pdfLoadingTask) {
+        const previousTask = pdfLoadingTask;
+        pdfLoadingTask = null;
+        void previousTask.destroy().catch((error) => {
+            console.error("Unable to stop the previous PDF preview:", error);
+        });
+    }
+
+    pdfPreview.replaceChildren();
+    pdfPreview.hidden = true;
+    updatePdfNavigationContrast();
+}
+
+function updatePdfNavigationContrast() {
+    const isMobilePdf = stage.classList.contains("preview-stage-pdf") &&
+        window.matchMedia("(max-width: 600px)").matches;
+    const pages = isMobilePdf ? pdfPreview.querySelectorAll(".preview-pdf-page") : [];
+
+    [previousButton, nextButton].forEach((button) => {
+        const buttonBounds = button.getBoundingClientRect();
+        const centerX = buttonBounds.left + buttonBounds.width / 2;
+        const centerY = buttonBounds.top + buttonBounds.height / 2;
+        let isOverPdfPage = false;
+
+        for (const page of pages) {
+            const pageBounds = page.getBoundingClientRect();
+            if (
+                centerX >= pageBounds.left &&
+                centerX <= pageBounds.right &&
+                centerY >= pageBounds.top &&
+                centerY <= pageBounds.bottom
+            ) {
+                isOverPdfPage = true;
+                break;
+            }
+        }
+
+        button.classList.toggle("preview-navigation-dark", isOverPdfPage);
+    });
+}
+
 function renderCurrentFile(updateHistory = false) {
     const file = files[currentIndex];
     if (!file)
         return;
 
     const previewUrl = `/api/files/${encodeURIComponent(file.id)}/view`;
+    resetPdfPreview();
     textRequestController?.abort();
     textRequestController = null;
     frame.removeAttribute("src");
@@ -88,6 +149,8 @@ function renderCurrentFile(updateHistory = false) {
     fileName.textContent = file.name;
     document.title = `${file.name} - Preview`;
     message.hidden = true;
+    stage.classList.remove("preview-stage-text");
+    stage.classList.toggle("preview-stage-pdf", file.mimeType === "application/pdf");
 
     if (file.mimeType.startsWith("image/")) {
         image.alt = file.name;
@@ -103,6 +166,9 @@ function renderCurrentFile(updateHistory = false) {
     else if (file.mimeType.startsWith("text/")) {
         loadTextPreview(file.id, previewUrl);
     }
+    else if (file.mimeType === "application/pdf") {
+        loadPdfPreview(file.id, previewUrl);
+    }
     else {
         frame.dataset.fileId = file.id;
         frame.src = previewUrl;
@@ -114,6 +180,173 @@ function renderCurrentFile(updateHistory = false) {
 
     if (updateHistory)
         window.history.pushState({}, "", getPreviewPath(file, parentFolderId));
+}
+
+async function loadPdfPreview(fileId, previewUrl) {
+    const loadId = pdfLoadId;
+    const controller = new AbortController();
+    pdfRequestController = controller;
+    message.textContent = "Loading PDF preview...";
+    message.hidden = false;
+
+    try {
+        const response = await fetch(previewUrl, { signal: controller.signal });
+        if (response.status === 401) {
+            window.location.assign("/");
+            return;
+        }
+        if (!response.ok)
+            throw new Error(`PDF preview request failed with status ${response.status}`);
+
+        const data = new Uint8Array(await response.arrayBuffer());
+        if (controller.signal.aborted || loadId !== pdfLoadId || files[currentIndex]?.id !== fileId)
+            return;
+
+        const pdfjs = await import("/static/vendor/pdfjs/pdf.mjs");
+        if (controller.signal.aborted || loadId !== pdfLoadId || files[currentIndex]?.id !== fileId)
+            return;
+
+        pdfjs.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.mjs";
+        const loadingTask = pdfjs.getDocument({
+            data,
+            isImageDecoderSupported: false,
+            isOffscreenCanvasSupported: false
+        });
+        pdfLoadingTask = loadingTask;
+        const pdfDocument = await loadingTask.promise;
+        if (controller.signal.aborted || loadId !== pdfLoadId || files[currentIndex]?.id !== fileId)
+            return;
+
+        pdfPreview.hidden = false;
+        await createPdfPages(pdfDocument, loadId);
+        if (loadId === pdfLoadId && files[currentIndex]?.id === fileId)
+            message.hidden = true;
+    }
+    catch (error) {
+        if (controller.signal.aborted || loadId !== pdfLoadId)
+            return;
+
+        resetPdfPreview();
+        console.error("Unable to load PDF preview:", error);
+        message.textContent = "Unable to load this PDF preview\nPlease try again later";
+        message.hidden = false;
+    }
+    finally {
+        if (pdfRequestController === controller)
+            pdfRequestController = null;
+    }
+}
+
+async function createPdfPages(pdfDocument, loadId) {
+    const pageStates = new WeakMap();
+    const pageElements = [];
+    const fitPageToViewport = !window.matchMedia("(max-width: 600px)").matches;
+    const availablePageWidth = Math.max(1, pdfPreview.clientWidth - 16);
+    const availablePageHeight = Math.max(1, pdfPreview.clientHeight - 28);
+
+    for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber++) {
+        const page = await pdfDocument.getPage(pageNumber);
+        if (loadId !== pdfLoadId)
+            return;
+
+        const pageViewport = page.getViewport({ scale: 1 });
+        const pageElement = document.createElement("section");
+        pageElement.className = "preview-pdf-page";
+        pageElement.setAttribute("aria-label", `Page ${pageNumber}`);
+        pageElement.style.aspectRatio = `${pageViewport.width} / ${pageViewport.height}`;
+        if (fitPageToViewport) {
+            const pageWidth = Math.min(
+                availablePageWidth,
+                availablePageHeight * pageViewport.width / pageViewport.height
+            );
+            pageElement.style.width = `${pageWidth}px`;
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", `PDF page ${pageNumber}`);
+        pageElement.append(canvas);
+        pdfPreview.append(pageElement);
+        pageStates.set(pageElement, { page, pageNumber, rendering: false, rendered: false, failed: false });
+        pageElements.push(pageElement);
+    }
+
+    pdfPageObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+            const pageState = pageStates.get(entry.target);
+            if (!pageState)
+                return;
+
+            if (entry.isIntersecting) {
+                void renderPdfPage(entry.target, pageState, loadId);
+            }
+            else if (pageState.rendered) {
+                const canvas = entry.target.querySelector("canvas");
+                if (canvas instanceof HTMLCanvasElement) {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                }
+                pageState.rendered = false;
+            }
+        });
+    }, { root: pdfPreview, rootMargin: "600px 0px" });
+
+    pageElements.forEach((pageElement) => pdfPageObserver.observe(pageElement));
+    updatePdfNavigationContrast();
+}
+
+async function renderPdfPage(pageElement, pageState, loadId) {
+    if (loadId !== pdfLoadId || pageState.rendered || pageState.rendering || pageState.failed)
+        return;
+
+    pageState.rendering = true;
+    try {
+        const canvas = pageElement.querySelector("canvas");
+        if (!(canvas instanceof HTMLCanvasElement))
+            throw new Error("The PDF page canvas could not be initialized");
+
+        const pageWidth = pageElement.clientWidth;
+        if (pageWidth <= 0)
+            return;
+
+        const baseViewport = pageState.page.getViewport({ scale: 1 });
+        const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+        const viewport = pageState.page.getViewport({
+            scale: pageWidth / baseViewport.width * outputScale
+        });
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+
+        const canvasContext = canvas.getContext("2d");
+        if (!canvasContext)
+            throw new Error("The PDF page canvas could not be initialized");
+
+        const renderTask = pageState.page.render({
+            canvasContext,
+            viewport
+        });
+        pdfRenderTasks.add(renderTask);
+        pageState.renderTask = renderTask;
+        await renderTask.promise;
+        if (loadId === pdfLoadId)
+            pageState.rendered = true;
+    }
+    catch (error) {
+        if (loadId !== pdfLoadId || error?.name === "RenderingCancelledException")
+            return;
+
+        pageState.failed = true;
+        console.error(`Unable to render PDF page ${pageState.pageNumber}:`, error);
+        pageElement.classList.add("preview-pdf-page-error");
+        const errorMessage = error instanceof Error ? error.message : "Unknown rendering error";
+        pageElement.textContent = `Unable to render PDF page ${pageState.pageNumber}\n${errorMessage}`;
+    }
+    finally {
+        if (pageState.renderTask)
+            pdfRenderTasks.delete(pageState.renderTask);
+        pageState.renderTask = null;
+        pageState.rendering = false;
+    }
 }
 
 async function loadTextPreview(fileId, previewUrl) {
@@ -137,6 +370,7 @@ async function loadTextPreview(fileId, previewUrl) {
 
         textPreview.textContent = contents;
         textPreview.hidden = false;
+        stage.classList.add("preview-stage-text");
         message.hidden = true;
     }
     catch (error) {
@@ -157,10 +391,13 @@ async function loadTextPreview(fileId, previewUrl) {
 }
 
 function showMessage(text) {
+    resetPdfPreview();
     textRequestController?.abort();
     textRequestController = null;
     message.textContent = text;
     message.hidden = false;
+    stage.classList.remove("preview-stage-text");
+    stage.classList.remove("preview-stage-pdf");
     textPreview.hidden = true;
     frame.hidden = true;
     image.hidden = true;
@@ -252,6 +489,9 @@ image.addEventListener("error", () => {
 video.addEventListener("error", () => {
     showMediaError(video.dataset.fileId, "Unable to play this video");
 });
+
+pdfPreview.addEventListener("scroll", updatePdfNavigationContrast, { passive: true });
+window.addEventListener("resize", updatePdfNavigationContrast);
 
 previousButton.addEventListener("click", () => {
     if (currentIndex > 0) {

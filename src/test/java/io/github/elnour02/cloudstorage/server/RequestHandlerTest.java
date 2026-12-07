@@ -133,6 +133,19 @@ class RequestHandlerTest {
     }
 
     @Test
+    void servesPdfJsModules() throws Exception {
+        when(session.validateSession(null)).thenReturn(false);
+        ByteArrayOutputStream pdfOutput = new ByteArrayOutputStream();
+        ByteArrayOutputStream workerOutput = new ByteArrayOutputStream();
+
+        handler.handleGet(pdfOutput, "/static/vendor/pdfjs/pdf.mjs", new ArrayList<>());
+        handler.handleGet(workerOutput, "/static/vendor/pdfjs/pdf.worker.mjs", new ArrayList<>());
+
+        verify(response).sendFile(pdfOutput, "static/vendor/pdfjs/pdf.mjs", "application/javascript");
+        verify(response).sendFile(workerOutput, "static/vendor/pdfjs/pdf.worker.mjs", "application/javascript");
+    }
+
+    @Test
     void getFileApiRejectsInvalidId() throws Exception {
         ArrayList<String> request = new ArrayList<>();
         request.add("Cookie: SESSION_ID=abc");

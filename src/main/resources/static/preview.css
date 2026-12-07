@@ -103,6 +103,44 @@ body {
     overflow-wrap: anywhere;
 }
 
+.preview-pdf {
+    width: min(100%, 1120px);
+    height: min(900px, calc(100vh - 93px));
+    overflow: auto;
+    padding: 8px;
+    background-color: #1a1a1a;
+    overscroll-behavior: contain;
+}
+
+.preview-pdf-page {
+    position: relative;
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto 12px;
+    overflow: hidden;
+    background-color: #fff;
+    box-shadow: 0 2px 8px #0008;
+}
+
+.preview-pdf-page canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.preview-pdf-page-error {
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    color: #b00020;
+    font-size: 14px;
+    text-align: center;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .preview-image,
 .preview-video {
     display: block;
@@ -117,6 +155,7 @@ body {
 
 .preview-frame[hidden],
 .preview-text[hidden],
+.preview-pdf[hidden],
 .preview-image[hidden],
 .preview-video[hidden] {
     display: none;
@@ -167,6 +206,14 @@ body {
     cursor: default;
 }
 
+.preview-navigation.preview-navigation-dark {
+    color: #000;
+}
+
+.preview-navigation.preview-navigation-dark:disabled {
+    color: #777;
+}
+
 .preview-close:focus-visible {
     outline: 2px solid #048acd;
     outline-offset: 2px;
@@ -186,11 +233,29 @@ body {
         padding: 16px 54px;
     }
 
+    .preview-stage.preview-stage-text,
+    .preview-stage.preview-stage-pdf {
+        padding: 0;
+    }
+
     .preview-frame,
     .preview-text,
     .preview-image,
     .preview-video {
         height: min(900px, calc(100vh - 77px));
+    }
+
+    .preview-pdf {
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .preview-stage-text .preview-text {
+        width: 100%;
+        height: 100%;
+        max-width: none;
     }
 
     .preview-navigation {

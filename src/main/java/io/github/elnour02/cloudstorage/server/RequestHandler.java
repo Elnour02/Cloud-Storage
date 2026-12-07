@@ -373,6 +373,12 @@ public class RequestHandler {
         else if (path.equals("/static/preview.js"))
             responseServ.sendFile(os, "static/preview.js", "application/javascript");
 
+        else if (path.equals("/static/vendor/pdfjs/pdf.mjs"))
+            responseServ.sendFile(os, "static/vendor/pdfjs/pdf.mjs", "application/javascript");
+
+        else if (path.equals("/static/vendor/pdfjs/pdf.worker.mjs"))
+            responseServ.sendFile(os, "static/vendor/pdfjs/pdf.worker.mjs", "application/javascript");
+
         else
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
     }
