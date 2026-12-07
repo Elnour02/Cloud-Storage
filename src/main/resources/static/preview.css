@@ -169,6 +169,14 @@ body {
     white-space: pre-line;
 }
 
+.preview-stage-pdf .preview-message {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    transform: translateY(-50%);
+}
+
 .preview-navigation {
     position: absolute;
     z-index: 1;
