@@ -64,12 +64,14 @@ function formatFileSize(size) {
     return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-function openFilePreview(file, currentPathSegments) {
+function openFilePreview(file, currentPathSegments, row) {
     const parentFolderId = currentPathSegments.at(-1)?.id ?? "root";
+    const fileListBody = row.closest(".file-list-body");
     try {
         sessionStorage.setItem("filePreviewReturn", JSON.stringify({
             fileId: file.id,
-            path: getBrowserPath(currentPathSegments)
+            path: getBrowserPath(currentPathSegments),
+            scrollTop: fileListBody instanceof HTMLElement ? fileListBody.scrollTop : 0
         }));
     }
     catch (error) {
@@ -78,9 +80,9 @@ function openFilePreview(file, currentPathSegments) {
     window.location.assign(getPreviewPath(file, parentFolderId));
 }
 
-function openFile(file, currentPathSegments) {
+function openFile(file, currentPathSegments, row) {
     if (isPreviewableMimeType(file.mimeType))
-        openFilePreview(file, currentPathSegments);
+        openFilePreview(file, currentPathSegments, row);
     else
         window.location.assign(`/api/files/${encodeURIComponent(file.id)}/download`);
 }
@@ -138,6 +140,7 @@ function createFileRow(file, currentPathSegments, navigateToPath, openRenameDial
     const row = document.createElement("div");
     row.className = "file-row";
     row.setAttribute("role", "row");
+    row.dataset.fileId = file.id;
     row.tabIndex = 0;
     const rowAction = file.isDirectory ? "Open folder" : isPreviewableMimeType(file.mimeType) ? "View file" : "Download file";
     row.setAttribute("aria-label", `${rowAction} ${file.name}`);
@@ -148,7 +151,7 @@ function createFileRow(file, currentPathSegments, navigateToPath, openRenameDial
         if (file.isDirectory)
             navigateToPath(filePath);
         else
-            openFile(file, currentPathSegments);
+            openFile(file, currentPathSegments, row);
     });
     row.addEventListener("keydown", (event) => {
         if (event.target !== row)
@@ -158,7 +161,7 @@ function createFileRow(file, currentPathSegments, navigateToPath, openRenameDial
             if (file.isDirectory)
                 navigateToPath(filePath);
             else {
-                openFile(file, currentPathSegments);
+                openFile(file, currentPathSegments, row);
             }
         }
     });
@@ -352,6 +355,53 @@ export function showFileListMessage(fileListBody, message) {
     fileListBody.replaceChildren(messageElement);
 }
 
+function restorePreviewReturnPosition(fileListBody, browserPath) {
+    let returnLocation;
+    try {
+        const storedReturn = sessionStorage.getItem("filePreviewReturn");
+        if (!storedReturn)
+            return;
+        returnLocation = JSON.parse(storedReturn);
+    }
+    catch (error) {
+        console.error("Unable to read the file preview return location:", error);
+        return;
+    }
+
+    if (!returnLocation || typeof returnLocation !== "object" || Array.isArray(returnLocation))
+        return;
+    if (returnLocation.path !== browserPath)
+        return;
+
+    try {
+        sessionStorage.removeItem("filePreviewReturn");
+    }
+    catch (error) {
+        console.error("Unable to clear the file preview return location:", error);
+    }
+
+    if (
+        typeof returnLocation.fileId !== "string" ||
+        !/^[1-9]\d*$/.test(returnLocation.fileId) ||
+        typeof returnLocation.scrollTop !== "number" ||
+        !Number.isFinite(returnLocation.scrollTop) ||
+        returnLocation.scrollTop < 0
+    ) {
+        return;
+    }
+
+    const row = fileListBody.querySelector(`.file-row[data-file-id="${returnLocation.fileId}"]`);
+    if (!(row instanceof HTMLElement))
+        return;
+
+    fileListBody.scrollTop = returnLocation.scrollTop;
+    const rowBounds = row.getBoundingClientRect();
+    const listBounds = fileListBody.getBoundingClientRect();
+    if (rowBounds.top < listBounds.top || rowBounds.bottom > listBounds.bottom) {
+        fileListBody.scrollTop += rowBounds.top - listBounds.top - (fileListBody.clientHeight - row.offsetHeight) / 2;
+    }
+}
+
 export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath, openRenameDialog) {
     disconnectThumbnailObserver();
     const requestedPathSegments = [...getCurrentPathSegments()];
@@ -392,11 +442,13 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
         fileListBody.replaceChildren();
 
         if (rows.length === 0) {
+            restorePreviewReturnPosition(fileListBody, requestedBrowserPath);
             showFileListMessage(fileListBody, "There are no files here\nCreate new folder or upload content");
             return;
         }
 
         fileListBody.append(...rows, createDirectorySummary(files));
+        restorePreviewReturnPosition(fileListBody, requestedBrowserPath);
         observeVisibleThumbnails(fileListBody);
     }
     catch (error) {

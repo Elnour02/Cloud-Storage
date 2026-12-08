@@ -35,6 +35,7 @@ const parentFolderId = previewMatch?.[2];
 let files = [];
 let currentIndex = -1;
 let returnPath = null;
+let returnScrollTop = 0;
 let textRequestController = null;
 let pdfRequestController = null;
 let pdfLoadingTask = null;
@@ -47,7 +48,11 @@ function updateReturnLocation(fileId) {
         return;
 
     try {
-        sessionStorage.setItem(returnStorageKey, JSON.stringify({ fileId, path: returnPath }));
+        sessionStorage.setItem(returnStorageKey, JSON.stringify({
+            fileId,
+            path: returnPath,
+            scrollTop: returnScrollTop
+        }));
     }
     catch (error) {
         console.error("Unable to update the file preview return location:", error);
@@ -67,6 +72,8 @@ function loadReturnLocation() {
             /^\/files(?:\/|$)/.test(returnDetails.path)
         ) {
             returnPath = returnDetails.path;
+            if (typeof returnDetails.scrollTop === "number" && Number.isFinite(returnDetails.scrollTop) && returnDetails.scrollTop >= 0)
+                returnScrollTop = returnDetails.scrollTop;
         }
     }
     catch (error) {
@@ -409,12 +416,6 @@ function showMessage(text) {
 
 function closePreview() {
     if (returnPath) {
-        try {
-            sessionStorage.removeItem(returnStorageKey);
-        }
-        catch (error) {
-            console.error("Unable to clear the file preview return location:", error);
-        }
         window.location.assign(returnPath);
         return;
     }
