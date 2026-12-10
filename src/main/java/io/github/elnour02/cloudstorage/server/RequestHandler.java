@@ -147,8 +147,8 @@ public class RequestHandler {
 
         String idPath = path.substring(prefix.length());
         if (suffix == null) {
-            int lastSlash = idPath.lastIndexOf('/');
-            idPath = idPath.substring(lastSlash + 1);
+            if (idPath.isEmpty() || idPath.indexOf('/') >= 0)
+                return null;
         }
         else {
             if (!idPath.endsWith(suffix))
@@ -606,7 +606,7 @@ public class RequestHandler {
                     }
 
                     if (newSessionId == null) {
-                        responseServ.sendTextResponse(os, "404 Not Found", "Session not found", "text/plain");
+                        responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create session", "text/plain");
                         break;
                     }
 

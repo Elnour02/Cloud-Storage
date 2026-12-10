@@ -161,6 +161,20 @@ class RequestHandlerTest {
     }
 
     @Test
+    void getFolderApiRejectsMalformedNestedId() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc");
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/api/files/parent/7", request);
+
+        verify(response).sendTextResponse(output, "404 Not Found", "Folder not found", "text/plain");
+        verify(files, never()).getFolderContents(anyString(), anyLong());
+    }
+
+    @Test
     void getThumbnailReturnsGeneratedThumbnailWhenFound() throws Exception {
         ArrayList<String> request = new ArrayList<>();
         request.add("Cookie: SESSION_ID=abc");
@@ -288,6 +302,19 @@ class RequestHandlerTest {
         handler.handlePost(new ByteArrayInputStream(credentialsBytes), credentialsOutput, "/api/auth/login", credentialsBytes.length, new ArrayList<>());
 
         verify(response).sendTextResponse(credentialsOutput, "401 Unauthorized", "Username and/or password is incorrect", "text/plain");
+    }
+
+    @Test
+    void loginSessionCreationFailureReturns500() throws Exception {
+        String body = "{\"username\":\"alice\",\"password\":\"password1\"}";
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        when(auth.login("alice", "password1")).thenReturn(AuthService.AuthResult.SUCCESS);
+        when(session.createSession("alice", false)).thenReturn(null);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handlePost(new ByteArrayInputStream(bytes), output, "/api/auth/login", bytes.length, new ArrayList<>());
+
+        verify(response).sendTextResponse(output, "500 Internal Server Error", "Unable to create session", "text/plain");
     }
 
     @Test
