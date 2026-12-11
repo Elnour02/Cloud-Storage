@@ -396,6 +396,13 @@ public class FileService {
                 return RenameResult.FILE_NOT_FOUND;
             if (!isDirectory && name.contains("."))
                 return RenameResult.INVALID_NAME;
+            if (!isDirectory) {
+                String existingName = fileRepo.getItemName(userId, fileId);
+                String existingExtension = getFileExtension(existingName);
+                if (existingExtension != null
+                        && (name.codePointCount(0, name.length()) + existingExtension.codePointCount(0, existingExtension.length()) > 255))
+                    return RenameResult.INVALID_NAME;
+            }
 
             if (!fileRepo.renameItem(userId, fileId, name))
                 return RenameResult.FILE_NOT_FOUND;
@@ -604,12 +611,22 @@ public class FileService {
     }
 
     private String getStorageExtension(String fileName) {
+        String extension = getFileExtension(fileName);
+        if (extension.isEmpty())
+            return "";
+
+        String extensionName = extension.substring(1);
+        return extensionName.length() <= 32 && extensionName.matches("[A-Za-z0-9]+") ? extension : "";
+    }
+
+    private String getFileExtension(String fileName) {
+        if (fileName == null)
+            return "";
+
         int extensionSeparator = fileName.lastIndexOf('.');
         if (extensionSeparator <= 0 || extensionSeparator == fileName.length() - 1)
             return "";
-
-        String extension = fileName.substring(extensionSeparator + 1);
-        return extension.length() <= 32 && extension.matches("[A-Za-z0-9]+") ? fileName.substring(extensionSeparator) : "";
+        return fileName.substring(extensionSeparator);
     }
 
     private boolean validateName(String name) {

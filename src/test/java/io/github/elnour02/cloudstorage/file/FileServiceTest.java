@@ -146,6 +146,16 @@ class FileServiceTest {
     }
 
     @Test
+    void renameItemIncludesPreservedExtensionInNameLimit() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(false);
+        when(fileRepository.getItemName(42L, 1L)).thenReturn("original.txt");
+
+        assertEquals(FileService.RenameResult.INVALID_NAME, fileService.renameItem("alice", 1L, "x".repeat(252)));
+        verify(fileRepository, never()).renameItem(anyLong(), anyLong(), anyString());
+    }
+
+    @Test
     void renameItemRejectsPeriodsForFilesButAllowsThemForFolders() throws Exception {
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(false, true);

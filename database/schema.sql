@@ -1,11 +1,17 @@
 ----------------------------------------------------------------------------------------------------------------
+-- ENUMS
+----------------------------------------------------------------------------------------------------------------
+
+CREATE TYPE file_permission AS ENUM ('read', 'write');
+
+----------------------------------------------------------------------------------------------------------------
 -- TABLES
 ----------------------------------------------------------------------------------------------------------------
 
 CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
-    username VARCHAR(255) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
+    username VARCHAR(20) NOT NULL UNIQUE,
+    password_hash VARCHAR(96) NOT NULL,
     storage_used BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -43,7 +49,7 @@ CREATE TABLE permissions (
     id BIGSERIAL PRIMARY KEY,
     file_id BIGINT NOT NULL,
     user_id BIGINT NOT NULL,
-    permission VARCHAR(50) NOT NULL,
+    permission file_permission NOT NULL,
 
     CONSTRAINT fk_permissions_file
         FOREIGN KEY (file_id)
@@ -60,7 +66,7 @@ CREATE TABLE permissions (
 );
 
 CREATE TABLE sessions (
-    session_id_hash VARCHAR(255) PRIMARY KEY,
+    session_id_hash VARCHAR(64) PRIMARY KEY,
     user_id BIGINT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at TIMESTAMPTZ NOT NULL,

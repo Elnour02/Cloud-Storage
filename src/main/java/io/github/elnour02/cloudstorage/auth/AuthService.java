@@ -55,11 +55,15 @@ public class AuthService {
     }
 
     private boolean isValidUsername(String username) {
-        return username != null && !username.isEmpty() && username.length() <= 20 && username.matches("[\\p{L}0-9_-]+");
+        int length = username == null ? 0 : username.codePointCount(0, username.length());
+        return username != null
+                && length >= 3
+                && length <= 20
+                && username.matches("[\\p{L}0-9_-]+");
     }
 
     private boolean isValidPassword(String password) {
-        return password != null && password.length() >= 8 && password.length() <= 64;
+        return password != null && password.codePointCount(0, password.length()) >= 8 && password.codePointCount(0, password.length()) <= 64;
     }
 
     private String hashPassword(String password) {

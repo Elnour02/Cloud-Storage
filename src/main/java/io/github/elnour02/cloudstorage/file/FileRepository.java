@@ -171,6 +171,23 @@ public class FileRepository {
         }
     }
 
+    public String getItemName(long userId, long fileId) throws SQLException {
+        String sql = """
+                SELECT name
+                FROM files
+                WHERE id = ? AND owner_id = ? AND parent_id IS NOT NULL
+                """;
+
+        try (Connection connection = database.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, fileId);
+            statement.setLong(2, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getString("name") : null;
+            }
+        }
+    }
+
     public UploadResult uploadFile(
             long userId,
             long folderId,

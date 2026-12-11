@@ -37,7 +37,9 @@ function updateInputValidation() {
 
     const isRegisterMode = window.location.hash === "#register";
     const usernameEmpty = usernameInput.value.length === 0;
-    const usernameInvalid = isRegisterMode && !usernameEmpty && !/^[\p{L}0-9_-]+$/u.test(usernameInput.value);
+    const usernameTooShort = isRegisterMode && !usernameEmpty && Array.from(usernameInput.value).length < 3;
+    const usernameInvalid = isRegisterMode && !usernameEmpty
+        && (!/^[\p{L}0-9_-]+$/u.test(usernameInput.value) || Array.from(usernameInput.value).length > 20);
     const passwordEmpty = passwordInput.value.length === 0;
     const confirmPasswordEmpty = confirmPasswordInput.value.length === 0;
     const passwordTooShort = isRegisterMode && !passwordEmpty && passwordInput.value.length < 8;
@@ -47,15 +49,25 @@ function updateInputValidation() {
         && confirmPasswordInput.value.length > 0
         && passwordInput.value !== confirmPasswordInput.value;
 
-    usernameValidationMessage.hidden = !usernameInvalid;
+    usernameValidationMessage.hidden = !(usernameTooShort || usernameInvalid);
+    usernameValidationMessage.textContent = usernameTooShort
+        ? "Username must be at least 3 characters"
+        : "Username may only contain letters, numbers, underscores, and hyphens";
     passwordLengthMessage.hidden = !passwordTooShort;
     confirmPasswordLengthMessage.hidden = !confirmPasswordTooShort;
     passwordMatchMessage.hidden = !passwordsDontMatch;
-    usernameInput.setAttribute("aria-invalid", String(usernameInvalid));
+    usernameInput.setAttribute("aria-invalid", String(usernameTooShort || usernameInvalid));
     passwordInput.setAttribute("aria-invalid", String(passwordTooShort || passwordsDontMatch));
     confirmPasswordInput.setAttribute("aria-invalid", String(confirmPasswordTooShort || passwordsDontMatch));
     authButton.disabled = isRegisterMode
-        && (usernameEmpty || usernameInvalid || passwordEmpty || passwordTooShort || confirmPasswordEmpty || confirmPasswordTooShort || passwordsDontMatch);
+        && (usernameEmpty 
+            || usernameTooShort 
+            || usernameInvalid 
+            || passwordEmpty 
+            || passwordTooShort 
+            || confirmPasswordEmpty 
+            || confirmPasswordTooShort 
+            || passwordsDontMatch);
 }
 
 passwordToggle.addEventListener("click", () => {

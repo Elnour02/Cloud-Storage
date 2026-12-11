@@ -36,7 +36,7 @@ class AuthServiceTest {
 
     @Test
     void loginRejectsInvalidUsernamesAndPasswordsWithoutLookup() throws SQLException {
-        String[] invalidUsernames = {null, "", "has space", "x".repeat(21)};
+        String[] invalidUsernames = {null, "", "ab", "has space", "x".repeat(21)};
         String[] invalidPasswords = {null, "", "1234567", "x".repeat(65)};
 
         for (String username : invalidUsernames)
@@ -50,12 +50,21 @@ class AuthServiceTest {
 
     @Test
     void loginAcceptsUsernameAndPasswordLengthBoundaries() throws SQLException {
+        assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("abc", "x".repeat(8)));
         assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("u".repeat(20), "x".repeat(64)));
         assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("u".repeat(20), "x".repeat(8)));
 
-        verify(userRepository, org.mockito.Mockito.times(2)).getUserByUsername(anyString());
+        verify(userRepository, org.mockito.Mockito.times(3)).getUserByUsername(anyString());
     }
 
+    @Test
+    void loginCountsPasswordCharactersByUnicodeCodePoint() throws SQLException {
+        assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("alice", "💪".repeat(64)));
+        assertEquals(AuthResult.INVALID_INPUT, authService.login("alice", "💪".repeat(65)));
+
+        verify(userRepository).getUserByUsername("alice");
+    }
+    
     @Test
     void loginReturnsInvalidCredentialsForUnknownUser() throws SQLException {
         when(userRepository.getUserByUsername("missing")).thenReturn(null);
