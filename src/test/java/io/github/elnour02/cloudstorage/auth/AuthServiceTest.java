@@ -50,6 +50,8 @@ class AuthServiceTest {
 
     @Test
     void loginAcceptsUsernameAndPasswordLengthBoundaries() throws SQLException {
+        when(userRepository.getUserByUsername(anyString())).thenReturn(null);
+
         assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("abc", "x".repeat(8)));
         assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("u".repeat(20), "x".repeat(64)));
         assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("u".repeat(20), "x".repeat(8)));
@@ -59,6 +61,8 @@ class AuthServiceTest {
 
     @Test
     void loginCountsPasswordCharactersByUnicodeCodePoint() throws SQLException {
+        when(userRepository.getUserByUsername("alice")).thenReturn(null);
+
         assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("alice", "💪".repeat(64)));
         assertEquals(AuthResult.INVALID_INPUT, authService.login("alice", "💪".repeat(65)));
 

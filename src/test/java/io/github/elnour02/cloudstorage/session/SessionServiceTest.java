@@ -47,6 +47,18 @@ class SessionServiceTest {
     }
 
     @Test
+    void validateSessionReturnsWhetherSessionHashHasAUsername() throws Exception {
+        when(sessionRepository.getUsernameBySessionIdHash(sha256("valid-token"))).thenReturn("alice");
+        when(sessionRepository.getUsernameBySessionIdHash(sha256("missing-token"))).thenReturn(null);
+
+        assertTrue(sessionService.validateSession("valid-token"));
+        assertFalse(sessionService.validateSession("missing-token"));
+
+        verify(sessionRepository).getUsernameBySessionIdHash(sha256("valid-token"));
+        verify(sessionRepository).getUsernameBySessionIdHash(sha256("missing-token"));
+    }
+
+    @Test
     void getUsernameLooksUpSessionBySha256Hash() throws Exception {
         String sessionId = "raw-session-token";
         String expectedUsername = "alice";

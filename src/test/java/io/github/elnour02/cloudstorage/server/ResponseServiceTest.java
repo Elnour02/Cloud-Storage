@@ -43,7 +43,7 @@ class ResponseServiceTest {
         Response response = parse(output);
         assertTrue(response.headers().startsWith("HTTP/1.1 201 Created\r\n"));
         assertTrue(response.headers().contains("Set-Cookie: SESSION_ID=token; HttpOnly\r\n"));
-        assertTrue(response.headers().contains("Content-Length: 7\r\n"));
+        assertTrue(response.headers().contains("Content-Length: " + "Created".getBytes(StandardCharsets.UTF_8).length + "\r\n"));
         assertEquals("Created", new String(response.body(), StandardCharsets.UTF_8));
     }
 

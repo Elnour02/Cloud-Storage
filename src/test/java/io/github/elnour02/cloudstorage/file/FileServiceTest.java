@@ -72,7 +72,7 @@ class FileServiceTest {
         assertEquals(2, contents.size());
         assertEquals("10", contents.get(0).get("id"));
         assertEquals("photos", contents.get(0).get("name"));
-        assertEquals(true, contents.get(0).get("isDirectory"));
+        assertTrue((Boolean) contents.get(0).get("isDirectory"));
         assertNull(contents.get(0).get("mimeType"));
         assertEquals("11", contents.get(1).get("id"));
         assertEquals("application/octet-stream", contents.get(1).get("mimeType"));

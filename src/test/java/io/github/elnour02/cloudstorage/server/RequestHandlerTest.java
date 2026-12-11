@@ -209,6 +209,21 @@ class RequestHandlerTest {
         request.add("Cookie: SESSION_ID=abc");
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
+        Path preview = Path.of("/storage/preview.txt");
+        when(files.createPreview("alice", 7L)).thenReturn(new FileService.Download(preview, "preview.txt", "text/plain", false));
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/api/files/7/view", request);
+
+        verify(response).sendInlineResponse(output, preview, "preview.txt", "text/plain");
+    }
+
+    @Test
+    void getViewReturnsNotFoundWhenPreviewIsUnavailable() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc");
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
         when(files.createPreview("alice", 7L)).thenReturn(null);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
