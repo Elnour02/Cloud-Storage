@@ -10,6 +10,12 @@ body {
 html.panel-open,
 html.panel-open body {
     overflow: hidden;
+    overscroll-behavior: none;
+}
+
+html.panel-open .file-list-body,
+html.panel-open .breadcrumb-bar {
+    overflow: hidden;
 }
 
 .top-bar {
@@ -791,6 +797,14 @@ html.panel-open body {
 }
 
 @media (max-width: 640px) {
+    html.panel-open body {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+    }
+
     .left-panel {
         position: fixed;
         inset: 45px 0 0;
