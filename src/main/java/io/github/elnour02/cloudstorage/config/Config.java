@@ -103,6 +103,14 @@ public class Config {
         return Path.of(value).toAbsolutePath().normalize();
     }
 
+    public Path getThumbnailPath() {
+        String value = env.get("THUMBNAIL_PATH");
+        if (value == null || value.isEmpty())
+            throw new IllegalStateException("THUMBNAIL_PATH environment variable is not set or empty");
+
+        return Path.of(value).toAbsolutePath().normalize();
+    }
+
     public int getMaxUploadFileSize() {
         String value = env.get("MAX_UPLOAD_FILE_SIZE");
         if (value == null || value.isEmpty())

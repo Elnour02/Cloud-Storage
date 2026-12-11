@@ -351,6 +351,7 @@ class FileServiceTest {
             }
         };
         when(config.getStoragePath()).thenReturn(tempDir);
+        when(config.getThumbnailPath()).thenReturn(tempDir.resolve("thumbnails"));
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getDownloadTree(42L, 22L)).thenReturn(List.of(new DownloadEntry("clip.mp4", key, "video/mp4", false)));
         when(fileRepository.getDownloadTree(42L, 23L)).thenReturn(List.of(new DownloadEntry("notes.pdf", "notes.pdf", "application/pdf", false)));
@@ -358,7 +359,7 @@ class FileServiceTest {
         Path firstThumbnail = service.createVideoThumbnail("alice", 22L);
         Path secondThumbnail = service.createVideoThumbnail("alice", 22L);
 
-        assertEquals(tempDir.resolve(".thumbnails/22.jpg"), firstThumbnail);
+        assertEquals(tempDir.resolve("thumbnails/22.jpg"), firstThumbnail);
         assertEquals(firstThumbnail, secondThumbnail);
         assertArrayEquals(thumbnailBytes, Files.readAllBytes(firstThumbnail));
         assertNull(service.createVideoThumbnail("alice", 23L));
@@ -378,6 +379,7 @@ class FileServiceTest {
             }
         };
         when(config.getStoragePath()).thenReturn(tempDir);
+        when(config.getThumbnailPath()).thenReturn(tempDir.resolve("thumbnails"));
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getDownloadTree(42L, 24L)).thenReturn(List.of(new DownloadEntry("clip.mp4", key, "video/mp4", false)));
 
@@ -428,13 +430,13 @@ class FileServiceTest {
     void deleteExpiredThumbnailsDeletesOnlyMatchingOldCacheFiles(@TempDir Path tempDir) throws Exception {
         Instant now = Instant.parse("2026-02-01T00:00:00Z");
         Instant old = now.minusSeconds(7200);
-        Path thumbnailDirectory = Files.createDirectory(tempDir.resolve(".thumbnails"));
+        Path thumbnailDirectory = Files.createDirectory(tempDir.resolve("thumbnails"));
         Path staleThumbnail = Files.write(thumbnailDirectory.resolve("22.jpg"), new byte[] { 1 });
         Path currentThumbnail = Files.write(thumbnailDirectory.resolve("23.jpg"), new byte[] { 2 });
         Path unrelatedFile = Files.write(thumbnailDirectory.resolve("not-a-thumbnail.jpg"), new byte[] { 3 });
         Files.setLastModifiedTime(staleThumbnail, FileTime.from(old));
         Files.setLastModifiedTime(unrelatedFile, FileTime.from(old));
-        when(config.getStoragePath()).thenReturn(tempDir);
+        when(config.getThumbnailPath()).thenReturn(thumbnailDirectory);
 
         assertEquals(1, fileService.deleteExpiredThumbnails(now.minusSeconds(3600)));
 
