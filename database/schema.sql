@@ -187,6 +187,48 @@ AFTER INSERT ON users
 FOR EACH ROW
 EXECUTE FUNCTION create_user_root_folder();
 
+CREATE OR REPLACE FUNCTION update_ancestor_folder_modified_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF NEW.parent_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+
+    WITH RECURSIVE folder_ancestors(id, parent_id) AS (
+        SELECT id, parent_id
+        FROM files
+        WHERE id = NEW.parent_id
+            AND owner_id = NEW.owner_id
+            AND is_directory = TRUE
+
+        UNION ALL
+
+        SELECT parent.id, parent.parent_id
+        FROM files parent
+        JOIN folder_ancestors child ON parent.id = child.parent_id
+        WHERE parent.owner_id = NEW.owner_id
+            AND parent.is_directory = TRUE
+    )
+    UPDATE files
+    SET modified_at = CURRENT_TIMESTAMP
+    WHERE id IN (
+        SELECT id
+        FROM folder_ancestors
+        WHERE parent_id IS NOT NULL
+    )
+        AND owner_id = NEW.owner_id
+        AND is_directory = TRUE;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_update_ancestor_folder_modified_at
+AFTER UPDATE OF name ON files
+FOR EACH ROW
+WHEN (OLD.name IS DISTINCT FROM NEW.name)
+EXECUTE FUNCTION update_ancestor_folder_modified_at();
+
 ----------------------------------------------------------------------------------------------------------------
 -- INDEXES
 ----------------------------------------------------------------------------------------------------------------
