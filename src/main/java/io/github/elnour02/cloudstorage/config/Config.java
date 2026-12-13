@@ -63,22 +63,6 @@ public class Config {
         return Integer.parseInt(value);
     }
 
-    public int getDbMaxPoolSize() {
-        String value = env.get("DB_MAX_POOL_SIZE");
-        if (value == null || value.isEmpty()) 
-            throw new IllegalStateException("DB_MAX_POOL_SIZE environment variable is not set or empty");
-        
-        return Integer.parseInt(value);
-    }
-
-    public int getDbMinIdle() {
-        String value = env.get("DB_MIN_IDLE");
-        if (value == null || value.isEmpty()) 
-            throw new IllegalStateException("DB_MIN_IDLE environment variable is not set or empty");
-        
-        return Integer.parseInt(value);
-    }
-
     public int getPersistentCookieMaxAge() {
         String value = env.get("PERSISTENT_COOKIE_MAX_AGE");
         if (value == null || value.isEmpty()) 

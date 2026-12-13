@@ -5,6 +5,8 @@ import java.sql.SQLException;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import oshi.SystemInfo;
+import oshi.hardware.CentralProcessor;
 
 import io.github.elnour02.cloudstorage.config.Config;
 
@@ -19,8 +21,16 @@ public class Database implements AutoCloseable {
         poolConfig.setUsername(config.getDatabaseUser());
         poolConfig.setPassword(config.getDatabasePassword());
 
-        poolConfig.setMaximumPoolSize(config.getDbMaxPoolSize());
-        poolConfig.setMinimumIdle(config.getDbMinIdle());
+        CentralProcessor processor = new SystemInfo().getHardware().getProcessor();
+        int maxConnections = processor.getPhysicalProcessorCount() * 2;
+        int minIdle = Math.max(2, (int) Math.ceil(maxConnections * 0.25));
+
+        poolConfig.setMaximumPoolSize(maxConnections);
+        poolConfig.setMinimumIdle(minIdle);
+
+        System.out.println("Available physical processors: " + processor.getPhysicalProcessorCount());
+        System.out.println("Maximum database connections: " + maxConnections);
+        System.out.println("Minimum database idle connections: " + minIdle);
 
         dataSource = new HikariDataSource(poolConfig);
     }

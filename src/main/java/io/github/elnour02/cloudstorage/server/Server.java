@@ -36,7 +36,7 @@ public class Server {
                 new ThreadPoolExecutor.AbortPolicy()
         );
 
-        System.out.println("Available processors: " + availableProcessors);
+        System.out.println("Available logical processors: " + availableProcessors);
         System.out.println("Request worker threads: " + workerCount);
         System.out.println("Request queue capacity: " + queueCapacity);
 
