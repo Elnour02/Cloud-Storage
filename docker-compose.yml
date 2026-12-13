@@ -26,7 +26,6 @@ services:
     environment:
       DB_URL: jdbc:postgresql://db:5432/cloud_storage
       STORAGE_PATH: /app/storage
-      THUMBNAIL_PATH: /app/thumbnails
     depends_on:
       db:
         condition: service_healthy
@@ -36,9 +35,6 @@ services:
       - type: bind
         source: ${STORAGE_HOST_PATH:?Set STORAGE_HOST_PATH in .env}
         target: /app/storage
-      - type: bind
-        source: ${THUMBNAIL_HOST_PATH:?Set THUMBNAIL_HOST_PATH in .env}
-        target: /app/thumbnails
     restart: unless-stopped
 
 volumes:

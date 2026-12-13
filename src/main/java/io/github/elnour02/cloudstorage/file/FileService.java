@@ -188,7 +188,7 @@ public class FileService {
             return null;
 
         Path videoPath = resolveStoredFile(config.getStoragePath(), file.storageKey());
-        Path thumbnailDirectory = config.getThumbnailPath();
+        Path thumbnailDirectory = config.getStoragePath().resolve(".thumbnails");
         Path thumbnailPath = thumbnailDirectory.resolve(fileId + ".jpg");
         if (isCachedThumbnail(thumbnailPath))
             return thumbnailPath;
@@ -458,7 +458,8 @@ public class FileService {
     }
 
     public int deleteExpiredThumbnails(Instant olderThan) throws IOException {
-        Path thumbnailDirectory = config.getThumbnailPath();
+        Path storagePath = config.getStoragePath();
+        Path thumbnailDirectory = storagePath.resolve(".thumbnails");
 
         int deletedFiles = 0;
         
