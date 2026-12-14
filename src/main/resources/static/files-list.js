@@ -136,6 +136,20 @@ function createVideoThumbnail(file) {
     return wrapper;
 }
 
+function createImageThumbnail(file) {
+    const thumbnail = document.createElement("img");
+    thumbnail.className = "item-icon image-thumbnail";
+    thumbnail.alt = "";
+    thumbnail.loading = "lazy";
+    thumbnail.decoding = "async";
+    thumbnail.draggable = false;
+    thumbnail.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
+    thumbnail.addEventListener("error", () => {
+        thumbnail.replaceWith(createFileIcon());
+    }, { once: true });
+    return thumbnail;
+}
+
 function createFileRow(file, currentPathSegments, navigateToPath, openRenameDialog) {
     const row = document.createElement("div");
     row.className = "file-row";
@@ -183,16 +197,7 @@ function createFileRow(file, currentPathSegments, navigateToPath, openRenameDial
         icon.append(iconPath);
     }
     else if (file.mimeType.startsWith("image/")) {
-        icon = document.createElement("img");
-        icon.className = "item-icon image-thumbnail";
-        icon.alt = "";
-        icon.loading = "lazy";
-        icon.decoding = "async";
-        icon.draggable = false;
-        icon.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/view`;
-        icon.addEventListener("error", () => {
-            icon.replaceWith(createFileIcon());
-        }, { once: true });
+        icon = createImageThumbnail(file);
     }
     else if (file.mimeType.startsWith("video/")) {
         icon = createVideoThumbnail(file);

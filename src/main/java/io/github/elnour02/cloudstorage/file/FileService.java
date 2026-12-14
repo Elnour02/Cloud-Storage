@@ -11,6 +11,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -56,6 +57,14 @@ public class FileService {
     }
 
     public record Download(Path path, String fileName, String contentType, boolean temporary) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            if (temporary)
+                Files.deleteIfExists(path);
+        }
+    }
+
+    public record Thumbnail(Path path, boolean temporary) implements AutoCloseable {
         @Override
         public void close() throws IOException {
             if (temporary)
@@ -174,7 +183,7 @@ public class FileService {
         );
     }
 
-    public Path createVideoThumbnail(String username, long fileId) throws SQLException, IOException {
+    public Thumbnail createThumbnail(String username, long fileId) throws SQLException, IOException {
         Long userId = userRepo.getUserIdByUsername(username);
         if (userId == null)
             return null;
@@ -184,62 +193,15 @@ public class FileService {
             return null;
 
         FileRepository.DownloadEntry file = entries.get(0);
-        if (file.mimeType() == null || !getSafeMimeType(file.mimeType()).startsWith("video/"))
+        if (file.mimeType() == null)
             return null;
 
-        Path videoPath = resolveStoredFile(config.getStoragePath(), file.storageKey());
-        Path thumbnailDirectory = config.getStoragePath().resolve(".thumbnails");
-        Path thumbnailPath = thumbnailDirectory.resolve(fileId + ".jpg");
-        if (isCachedThumbnail(thumbnailPath))
-            return thumbnailPath;
+        String mimeType = getSafeMimeType(file.mimeType());
+        if (!mimeType.startsWith("image/") && !mimeType.startsWith("video/"))
+            return null;
 
-        CompletableFuture<Path> pendingRequest = new CompletableFuture<>();
-        CompletableFuture<Path> activeRequest = thumbnailRequests.putIfAbsent(thumbnailPath, pendingRequest);
-        if (activeRequest != null)
-            return awaitThumbnailRequest(activeRequest);
-
-        try {
-            if (isCachedThumbnail(thumbnailPath)) {
-                pendingRequest.complete(thumbnailPath);
-                return thumbnailPath;
-            }
-
-            Files.createDirectories(thumbnailDirectory);
-            Path temporaryThumbnail = Files.createTempFile(thumbnailDirectory, ".thumbnail-", ".jpg");
-            try {
-                generateVideoThumbnail(videoPath, temporaryThumbnail);
-                try {
-                    Files.move(
-                            temporaryThumbnail,
-                            thumbnailPath,
-                            StandardCopyOption.ATOMIC_MOVE,
-                            StandardCopyOption.REPLACE_EXISTING
-                    );
-                }
-                catch (AtomicMoveNotSupportedException e) {
-                    Files.move(temporaryThumbnail, thumbnailPath, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-            catch (IOException | RuntimeException e) {
-                try {
-                    Files.deleteIfExists(temporaryThumbnail);
-                }
-                catch (IOException cleanupError) {
-                    e.addSuppressed(cleanupError);
-                }
-                throw e;
-            }
-
-            pendingRequest.complete(thumbnailPath);
-            return thumbnailPath;
-        }
-        catch (IOException | RuntimeException e) {
-            pendingRequest.completeExceptionally(e);
-            throw e;
-        }
-        finally {
-            thumbnailRequests.remove(thumbnailPath, pendingRequest);
-        }
+        Path sourcePath = resolveStoredFile(config.getStoragePath(), file.storageKey());
+        return createCachedThumbnail(sourcePath, fileId);
     }
 
     void generateVideoThumbnail(Path videoPath, Path thumbnailPath) throws IOException {
@@ -280,8 +242,73 @@ public class FileService {
             throw new IOException("FFmpeg produced an empty video thumbnail");
     }
 
+    private Thumbnail createCachedThumbnail(Path sourcePath, long fileId) throws IOException {
+        Path thumbnailDirectory = config.getStoragePath().resolve(".thumbnails");
+        Path thumbnailPath = thumbnailDirectory.resolve(fileId + ".jpg");
+        if (isCachedThumbnail(thumbnailPath))
+            return new Thumbnail(thumbnailPath, false);
+
+        CompletableFuture<Path> pendingRequest = new CompletableFuture<>();
+        CompletableFuture<Path> activeRequest = thumbnailRequests.putIfAbsent(thumbnailPath, pendingRequest);
+        if (activeRequest != null) {
+            Path cachedThumbnail = awaitThumbnailRequest(activeRequest);
+            touchCachedThumbnail(cachedThumbnail);
+            return new Thumbnail(cachedThumbnail, false);
+        }
+
+        try {
+            if (isCachedThumbnail(thumbnailPath)) {
+                pendingRequest.complete(thumbnailPath);
+                return new Thumbnail(thumbnailPath, false);
+            }
+
+            Files.createDirectories(thumbnailDirectory);
+            Path temporaryThumbnail = Files.createTempFile(thumbnailDirectory, ".thumbnail-", ".jpg");
+            try {
+                generateVideoThumbnail(sourcePath, temporaryThumbnail);
+                try {
+                    Files.move(
+                            temporaryThumbnail,
+                            thumbnailPath,
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING
+                    );
+                }
+                catch (AtomicMoveNotSupportedException e) {
+                    Files.move(temporaryThumbnail, thumbnailPath, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            catch (IOException | RuntimeException e) {
+                try {
+                    Files.deleteIfExists(temporaryThumbnail);
+                }
+                catch (IOException cleanupError) {
+                    e.addSuppressed(cleanupError);
+                }
+                throw e;
+            }
+
+            pendingRequest.complete(thumbnailPath);
+            return new Thumbnail(thumbnailPath, false);
+        }
+        catch (IOException | RuntimeException e) {
+            pendingRequest.completeExceptionally(e);
+            throw e;
+        }
+        finally {
+            thumbnailRequests.remove(thumbnailPath, pendingRequest);
+        }
+    }
+
     private boolean isCachedThumbnail(Path thumbnailPath) throws IOException {
-        return Files.isRegularFile(thumbnailPath) && Files.size(thumbnailPath) > 0;
+        if (!Files.isRegularFile(thumbnailPath) || Files.size(thumbnailPath) == 0)
+            return false;
+        touchCachedThumbnail(thumbnailPath);
+        return true;
+    }
+
+    private void touchCachedThumbnail(Path thumbnailPath) throws IOException {
+        Files.setLastModifiedTime(thumbnailPath, FileTime.from(Instant.now()));
     }
 
     private Path awaitThumbnailRequest(CompletableFuture<Path> request) throws IOException {

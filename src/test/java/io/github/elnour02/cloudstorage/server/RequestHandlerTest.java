@@ -157,7 +157,6 @@ class RequestHandlerTest {
 
         verify(response).sendTextResponse(output, "404 Not Found", "File not found", "text/plain");
         verify(files, never()).createPreview(anyString(), anyLong());
-        verify(files, never()).createVideoThumbnail(anyString(), anyLong());
     }
 
     @Test
@@ -181,7 +180,7 @@ class RequestHandlerTest {
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
         Path thumbnail = Path.of("/storage/.thumbnails/7.jpg");
-        when(files.createVideoThumbnail("alice", 7L)).thenReturn(thumbnail);
+        when(files.createThumbnail("alice", 7L)).thenReturn(new FileService.Thumbnail(thumbnail, false));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handleGet(output, "/api/files/7/thumbnail", request);
@@ -195,7 +194,7 @@ class RequestHandlerTest {
         request.add("Cookie: SESSION_ID=abc");
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
-        when(files.createVideoThumbnail("alice", 7L)).thenReturn(null);
+        when(files.createThumbnail("alice", 7L)).thenReturn(null);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handleGet(output, "/api/files/7/thumbnail", request);

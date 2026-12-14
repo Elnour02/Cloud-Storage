@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Map;
@@ -249,13 +248,13 @@ public class RequestHandler {
                     return;
                 }
 
-                Path thumbnail;
+                FileService.Thumbnail thumbnail;
                 try {
-                    thumbnail = fileServ.createVideoThumbnail(username, fileId);
+                    thumbnail = fileServ.createThumbnail(username, fileId);
                 }
                 catch (java.io.IOException | java.sql.SQLException e) {
-                    System.err.println("Create video thumbnail error: " + e);
-                    responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create video thumbnail", "text/plain");
+                    System.err.println("Create thumbnail error: " + e);
+                    responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create thumbnail", "text/plain");
                     return;
                 }
 
@@ -264,7 +263,12 @@ public class RequestHandler {
                     return;
                 }
 
-                responseServ.sendInlineResponse(os, thumbnail, "thumbnail.jpg", "image/jpeg");
+                try (thumbnail) {
+                    responseServ.sendInlineResponse(os, thumbnail.path(), "thumbnail.jpg", "image/jpeg");
+                }
+                catch (java.io.IOException e) {
+                    System.err.println("Clean up thumbnail error: " + e);
+                }
                 return;
             }
 
