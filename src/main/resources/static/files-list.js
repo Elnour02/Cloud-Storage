@@ -1,8 +1,34 @@
 import { getBrowserPath } from "/static/files-navigation.js";
 
 let thumbnailObserver = null;
+let fileListRequestController = null;
+const activeThumbnailRequests = new Map();
 
-function disconnectThumbnailObserver() {
+function cancelThumbnailRequests(fileListBody) {
+    fileListBody?.querySelectorAll("img[data-thumbnail-src], img[src]").forEach((thumbnail) => {
+        if (!(thumbnail instanceof HTMLImageElement))
+            return;
+        thumbnail.removeAttribute("src");
+        delete thumbnail.dataset.thumbnailSrc;
+    });
+    activeThumbnailRequests.forEach((request, thumbnail) => {
+        request.controller.abort();
+        if (request.objectUrl)
+            URL.revokeObjectURL(request.objectUrl);
+        thumbnail.removeAttribute("src");
+    });
+    activeThumbnailRequests.clear();
+}
+
+function finishThumbnailRequest(thumbnail) {
+    const request = activeThumbnailRequests.get(thumbnail);
+    if (request?.objectUrl)
+        URL.revokeObjectURL(request.objectUrl);
+    activeThumbnailRequests.delete(thumbnail);
+}
+
+function disconnectThumbnailObserver(fileListBody) {
+    cancelThumbnailRequests(fileListBody);
     thumbnailObserver?.disconnect();
     thumbnailObserver = null;
 }
@@ -10,13 +36,37 @@ function disconnectThumbnailObserver() {
 function observeVisibleThumbnails(fileListBody) {
     thumbnailObserver = new IntersectionObserver((entries, observer) => {
         for (const entry of entries) {
-            if (!entry.isIntersecting || !(entry.target instanceof HTMLElement))
+            if (!entry.isIntersecting || !(entry.target instanceof HTMLElement) || !entry.target.isConnected)
                 continue;
 
             entry.target.querySelectorAll("img[data-thumbnail-src]").forEach((thumbnail) => {
                 const source = thumbnail.dataset.thumbnailSrc;
-                if (source)
-                    thumbnail.src = source;
+                if (source && entry.target.isConnected) {
+                    const controller = new AbortController();
+                    activeThumbnailRequests.set(thumbnail, { controller, objectUrl: null });
+                    fetch(source, { signal: controller.signal })
+                        .then((response) => {
+                            if (!response.ok)
+                                throw new Error(`Thumbnail request failed with status ${response.status}`);
+                            return response.blob();
+                        })
+                        .then((blob) => {
+                            if (!thumbnail.isConnected)
+                                return;
+                            const request = activeThumbnailRequests.get(thumbnail);
+                            if (!request || request.controller.signal.aborted)
+                                return;
+                            const objectUrl = URL.createObjectURL(blob);
+                            request.objectUrl = objectUrl;
+                            thumbnail.src = objectUrl;
+                        })
+                        .catch((error) => {
+                            if (error instanceof DOMException && error.name === "AbortError")
+                                return;
+                            if (thumbnail.isConnected)
+                                console.error("Unable to load thumbnail:", error);
+                        });
+                }
                 delete thumbnail.dataset.thumbnailSrc;
             });
             observer.unobserve(entry.target);
@@ -116,9 +166,11 @@ function createVideoThumbnail(file) {
     thumbnail.draggable = false;
     thumbnail.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
 
+    thumbnail.addEventListener("load", () => finishThumbnailRequest(thumbnail), { once: true });
     const fallbackToFileIcon = () => {
         if (!wrapper.isConnected)
             return;
+        finishThumbnailRequest(thumbnail);
         wrapper.replaceWith(createFileIcon());
     };
 
@@ -144,7 +196,9 @@ function createImageThumbnail(file) {
     thumbnail.decoding = "async";
     thumbnail.draggable = false;
     thumbnail.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
+    thumbnail.addEventListener("load", () => finishThumbnailRequest(thumbnail), { once: true });
     thumbnail.addEventListener("error", () => {
+        finishThumbnailRequest(thumbnail);
         thumbnail.replaceWith(createFileIcon());
     }, { once: true });
     return thumbnail;
@@ -352,7 +406,7 @@ function createDirectorySummary(files) {
 }
 
 export function showFileListMessage(fileListBody, message) {
-    disconnectThumbnailObserver();
+    disconnectThumbnailObserver(fileListBody);
     const messageElement = document.createElement("p");
     messageElement.className = "file-list-message";
     messageElement.setAttribute("role", "status");
@@ -408,13 +462,17 @@ function restorePreviewReturnPosition(fileListBody, browserPath) {
 }
 
 export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath, openRenameDialog) {
-    disconnectThumbnailObserver();
+    disconnectThumbnailObserver(fileListBody);
+    fileListRequestController?.abort();
+    fileListRequestController = new AbortController();
+    const requestController = fileListRequestController;
     const requestedPathSegments = [...getCurrentPathSegments()];
     const requestedBrowserPath = getBrowserPath(requestedPathSegments);
+    showFileListMessage(fileListBody, "Loading files");
     try {
         const targetFolderId = requestedPathSegments.at(-1)?.id;
         const apiPath = targetFolderId ? `/api/files/${targetFolderId}` : "/api/files";
-        const response = await fetch(apiPath);
+        const response = await fetch(apiPath, { signal: requestController.signal });
         if (response.status === 401) {
             window.location.href = "/";
             return;
@@ -457,10 +515,16 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
         observeVisibleThumbnails(fileListBody);
     }
     catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError")
+            return;
         if (getCurrentSection() !== "all-files" || getBrowserPath(getCurrentPathSegments()) !== requestedBrowserPath)
             return;
 
         console.error("Unable to load user files:", error);
         showFileListMessage(fileListBody, "Unable to load files\nPlease try again later");
+    }
+    finally {
+        if (fileListRequestController === requestController)
+            fileListRequestController = null;
     }
 }
