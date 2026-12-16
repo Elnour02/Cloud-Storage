@@ -87,13 +87,29 @@
                         </li>
                     </ol>
                 </nav>
-                <label class="workspace-search">
-                    <svg class="workspace-search-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="11" cy="11" r="7"></circle>
-                        <path d="m16 16 5 5"></path>
-                    </svg>
-                    <input type="search" aria-label="Search files" placeholder="Search">
-                </label>
+                <div class="workspace-search-controls">
+                    <button class="view-toggle" type="button" aria-label="Switch to grid view" title="Switch to grid view">
+                        <svg class="grid-view-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                            <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                            <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                            <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                        </svg>
+                        <svg class="list-view-icon" viewBox="0 0 24 24" aria-hidden="true" hidden>
+                            <path d="M9 6h12M9 12h12M9 18h12"></path>
+                            <circle cx="4" cy="6" r="1"></circle>
+                            <circle cx="4" cy="12" r="1"></circle>
+                            <circle cx="4" cy="18" r="1"></circle>
+                        </svg>
+                    </button>
+                    <label class="workspace-search">
+                        <svg class="workspace-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="11" cy="11" r="7"></circle>
+                            <path d="m16 16 5 5"></path>
+                        </svg>
+                        <input type="search" aria-label="Search files" placeholder="Search">
+                    </label>
+                </div>
             </div>
             <section class="file-browser" aria-label="Files and folders">
                 <div class="file-list" role="table" aria-label="Files and folders">

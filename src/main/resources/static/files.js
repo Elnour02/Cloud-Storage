@@ -30,6 +30,9 @@ const modeButtons = document.querySelectorAll(".side-panel-button");
 const breadcrumbs = document.querySelector(".breadcrumbs");
 const fileBrowser = document.querySelector(".file-browser");
 const fileListBody = document.querySelector(".file-list-body");
+const viewToggleButton = document.querySelector(".view-toggle");
+const gridViewIcon = document.querySelector(".grid-view-icon");
+const listViewIcon = document.querySelector(".list-view-icon");
 const narrowViewport = window.matchMedia("(max-width: 800px), (max-width: 1000px) and (max-height: 500px) and (orientation: landscape)");
 const portraitPhone = window.matchMedia("(max-width: 640px) and (orientation: portrait)");
 
@@ -62,7 +65,10 @@ if (
     modeButtons.length !== 2 ||
     !(breadcrumbs instanceof HTMLOListElement) ||
     !(fileBrowser instanceof HTMLElement) ||
-    !(fileListBody instanceof HTMLElement)
+    !(fileListBody instanceof HTMLElement) ||
+    !(viewToggleButton instanceof HTMLButtonElement) ||
+    !(gridViewIcon instanceof SVGSVGElement) ||
+    !(listViewIcon instanceof SVGSVGElement)
 ) {
     throw new Error("The left-panel toggle could not be initialized");
 }
@@ -110,6 +116,15 @@ function setUserMenuOpen(isOpen) {
     const left = Math.min(Math.max(avatarBounds.right - menuBounds.width, viewportLeft + margin), maxLeft);
     userMenu.style.setProperty("--user-menu-top", `${top}px`);
     userMenu.style.setProperty("--user-menu-left", `${left}px`);
+}
+
+function setGridViewEnabled(isEnabled) {
+    fileBrowser.classList.toggle("grid-view", isEnabled);
+    gridViewIcon.toggleAttribute("hidden", isEnabled);
+    listViewIcon.toggleAttribute("hidden", !isEnabled);
+    const label = isEnabled ? "Switch to list view" : "Switch to grid view";
+    viewToggleButton.setAttribute("aria-label", label);
+    viewToggleButton.title = label;
 }
 
 function navigateToPath(segments, updateHistory = true) {
@@ -443,6 +458,10 @@ panelToggle.addEventListener("click", () => {
 
 userAvatar.addEventListener("click", () => {
     setUserMenuOpen(userMenu.hidden);
+});
+
+viewToggleButton.addEventListener("click", () => {
+    setGridViewEnabled(!fileBrowser.classList.contains("grid-view"));
 });
 
 narrowViewport.addEventListener("change", (event) => {
