@@ -4,8 +4,10 @@ import { closeFileActionsMenu, loadFiles, showFileListMessage } from "/static/fi
 const pageContent = document.querySelector(".page-content");
 const panelToggle = document.querySelector(".panel-toggle");
 const userAvatar = document.querySelector(".user-avatar");
+const userMenu = document.querySelector(".user-menu");
+const userMenuName = document.querySelector(".user-menu-name");
 const newButton = document.querySelector(".new-button");
-const newMenu = document.querySelector(".new-menu");
+const newMenu = document.querySelector("#new-menu");
 const newFolderButton = document.querySelector(".new-folder-option");
 const uploadFilesButton = document.querySelector(".upload-files-option");
 const uploadFolderButton = document.querySelector(".upload-folder-option");
@@ -35,6 +37,8 @@ if (
     !(pageContent instanceof HTMLElement) ||
     !(panelToggle instanceof HTMLButtonElement) ||
     !(userAvatar instanceof HTMLButtonElement) ||
+    !(userMenu instanceof HTMLElement) ||
+    !(userMenuName instanceof HTMLElement) ||
     !(newButton instanceof HTMLButtonElement) ||
     !(newMenu instanceof HTMLElement) ||
     !(newFolderButton instanceof HTMLButtonElement) ||
@@ -66,6 +70,47 @@ if (
 let currentSection = "all-files";
 let currentPathSegments = getPathSegmentsFromLocation();
 let renamingFile = null;
+let currentUsername = null;
+
+function setUserMenuOpen(isOpen) {
+    userMenu.hidden = !isOpen;
+    userAvatar.setAttribute("aria-expanded", String(isOpen));
+
+    if (!isOpen) {
+        userMenu.style.removeProperty("--user-menu-top");
+        userMenu.style.removeProperty("--user-menu-left");
+        userMenu.style.removeProperty("--user-menu-max-height");
+        userMenu.style.removeProperty("--user-menu-max-width");
+        return;
+    }
+
+    const viewport = window.visualViewport;
+    const viewportLeft = viewport?.offsetLeft ?? 0;
+    const viewportTop = viewport?.offsetTop ?? 0;
+    const viewportWidth = viewport?.width ?? window.innerWidth;
+    const viewportHeight = viewport?.height ?? window.innerHeight;
+    const margin = 8;
+    const gap = 8;
+    const avatarBounds = userAvatar.getBoundingClientRect();
+    userMenu.style.setProperty("--user-menu-max-width", `${Math.max(0, viewportWidth - margin * 2)}px`);
+    userMenu.style.setProperty("--user-menu-max-height", `${Math.max(0, viewportHeight - margin * 2)}px`);
+    userMenu.style.setProperty("--user-menu-top", `${viewportTop + margin}px`);
+    userMenu.style.setProperty("--user-menu-left", `${viewportLeft + margin}px`);
+
+    const menuBounds = userMenu.getBoundingClientRect();
+    const availableBelow = viewportTop + viewportHeight - margin - avatarBounds.bottom - gap;
+    const availableAbove = avatarBounds.top - gap - viewportTop - margin;
+    const opensAbove = menuBounds.height > availableBelow && availableAbove > availableBelow;
+    const maxTop = viewportTop + viewportHeight - margin - menuBounds.height;
+    const top = Math.min(
+        Math.max(opensAbove ? avatarBounds.top - menuBounds.height - gap : avatarBounds.bottom + gap, viewportTop + margin),
+        maxTop
+    );
+    const maxLeft = viewportLeft + viewportWidth - margin - menuBounds.width;
+    const left = Math.min(Math.max(avatarBounds.right - menuBounds.width, viewportLeft + margin), maxLeft);
+    userMenu.style.setProperty("--user-menu-top", `${top}px`);
+    userMenu.style.setProperty("--user-menu-left", `${left}px`);
+}
 
 function navigateToPath(segments, updateHistory = true) {
     currentSection = "all-files";
@@ -342,6 +387,9 @@ document.addEventListener("click", (event) => {
     if (event.target instanceof Node && !newButton.parentElement?.contains(event.target))
         setNewMenuOpen(false);
 
+    if (event.target instanceof Node && !userAvatar.parentElement?.contains(event.target))
+        setUserMenuOpen(false);
+
     const clickedActionCell = event.target instanceof Element ? event.target.closest(".file-row-action-cell") : null;
     fileListBody.querySelectorAll(".file-row-actions-menu:not([hidden])").forEach((menu) => {
         if (menu.parentElement !== clickedActionCell)
@@ -357,6 +405,12 @@ document.addEventListener("scroll", (event) => {
 }, true);
 
 document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !userMenu.hidden) {
+        setUserMenuOpen(false);
+        userAvatar.focus();
+        return;
+    }
+
     const openFileActionsMenu = fileListBody.querySelector(".file-row-actions-menu:not([hidden])");
     if (event.key === "Escape" && openFileActionsMenu instanceof HTMLElement) {
         closeFileActionsMenu(openFileActionsMenu);
@@ -385,6 +439,10 @@ setPanelHidden(narrowViewport.matches);
 
 panelToggle.addEventListener("click", () => {
     setPanelHidden(!pageContent.classList.contains("panel-hidden"));
+});
+
+userAvatar.addEventListener("click", () => {
+    setUserMenuOpen(userMenu.hidden);
 });
 
 narrowViewport.addEventListener("change", (event) => {
@@ -443,10 +501,12 @@ async function loadCurrentUser() {
         if (typeof user.username !== "string" || user.username.length === 0)
             throw new Error("The user response did not contain a valid username");
 
-        const initial = Array.from(user.username)[0].toLocaleUpperCase();
+        currentUsername = user.username;
+        userMenuName.textContent = currentUsername;
+        const initial = Array.from(currentUsername)[0].toLocaleUpperCase();
         userAvatar.textContent = initial;
-        userAvatar.setAttribute("aria-label", `Current user: ${user.username}`);
-        userAvatar.title = user.username;
+        userAvatar.setAttribute("aria-label", `Current user: ${currentUsername}`);
+        userAvatar.title = currentUsername;
     }
     catch (error) {
         console.error("Unable to load current user:", error);

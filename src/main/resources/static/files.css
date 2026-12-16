@@ -47,6 +47,38 @@ html.panel-open .breadcrumb-bar {
     cursor: pointer;
 }
 
+.user-menu-container {
+    position: relative;
+}
+
+.new-menu.user-menu {
+    position: fixed;
+    inset: auto;
+    top: var(--user-menu-top, 8px);
+    right: auto;
+    bottom: auto;
+    left: var(--user-menu-left, 8px);
+    z-index: 3;
+    width: 190px;
+    max-width: var(--user-menu-max-width, calc(100vw - 16px));
+    max-height: var(--user-menu-max-height, calc(100vh - 16px));
+    overflow-y: auto;
+}
+
+.user-menu-name {
+    display: block;
+    overflow-wrap: anywhere;
+    padding: 8px 10px 10px;
+    margin-bottom: 6px;
+    color: #fff;
+    font-weight: 600;
+    border-bottom: 1px solid #303030;
+}
+
+.user-menu-option {
+    justify-content: flex-start;
+}
+
 .user-avatar:hover {
     border: 1px solid white;
 }
