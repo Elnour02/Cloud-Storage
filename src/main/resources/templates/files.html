@@ -19,7 +19,7 @@
                     </svg>
                     <span>Account information</span>
                 </button>
-                <button class="new-menu-option user-menu-option" type="button">
+                <button class="new-menu-option user-menu-option" id="logout-button" type="submit" form="logout-form">
                     <svg class="new-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"></path>
                     </svg>
@@ -28,6 +28,8 @@
             </div>
         </div>
     </header>
+
+    <form id="logout-form" action="/api/user/me/logout" method="post" hidden></form>
 
     <main class="page-content">
         <button class="panel-toggle" type="button" aria-label="Hide left panel" aria-controls="left-panel" aria-expanded="true">

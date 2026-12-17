@@ -113,6 +113,36 @@ class RequestHandlerTest {
     }
 
     @Test
+    void postLogoutRejectsUnauthenticatedUser() throws Exception {
+        when(session.validateSession(null)).thenReturn(false);
+        byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handlePost(new ByteArrayInputStream(body), output, "/api/user/me/logout", body.length, new ArrayList<>());
+
+        verify(response).sendTextResponse(output, "401 Unauthorized", "Unauthorized", "text/plain");
+        verify(session, never()).logout(anyString());
+    }
+
+    @Test
+    void postLogoutDeletesSessionsAndRedirects() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc=123");
+        when(session.validateSession("abc=123")).thenReturn(true);
+        byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handlePost(new ByteArrayInputStream(body), output, "/api/user/me/logout", body.length, request);
+
+        verify(session).logout("abc=123");
+        verify(response).sendRedirectWithCookie(
+                output,
+                "/",
+                "SESSION_ID=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+        );
+    }
+
+    @Test
     void getSessionDatabaseErrorReturns500() throws Exception {
         when(session.validateSession(null)).thenThrow(new SQLException("database unavailable"));
         ByteArrayOutputStream output = new ByteArrayOutputStream();

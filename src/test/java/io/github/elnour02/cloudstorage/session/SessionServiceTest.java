@@ -112,6 +112,27 @@ class SessionServiceTest {
         verify(sessionRepository).deleteExpiredSessions();
     }
 
+    @Test
+    void logoutDeletesEverySessionForTheCurrentUser() throws Exception {
+        when(sessionRepository.getUsernameBySessionIdHash(sha256("raw-session-token"))).thenReturn("alice");
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(sessionRepository.deleteSessionsByUserId(42L)).thenReturn(3);
+
+        assertEquals(3, sessionService.logout("raw-session-token"));
+
+        verify(sessionRepository).deleteSessionsByUserId(42L);
+    }
+
+    @Test
+    void logoutReturnsZeroForMissingSessionWithoutDeletingSessions() throws Exception {
+        when(sessionRepository.getUsernameBySessionIdHash(sha256("missing-token"))).thenReturn(null);
+
+        assertEquals(0, sessionService.logout("missing-token"));
+
+        verify(sessionRepository, never()).deleteSessionsByUserId(any());
+        verifyNoInteractions(userRepository);
+    }
+
     private void assertCreatedSession(String sessionId, long expectedUserId, int expectedMaxAge) throws Exception {
         assertNotNull(sessionId);
         assertTrue(sessionId.matches("[A-Za-z0-9_-]{43}"));

@@ -393,6 +393,35 @@ public class RequestHandler {
             return;
         }
 
+        if (path.equals("/api/user/me/logout")) {
+            boolean validSession;
+            try {
+                validSession = sessionServ.validateSession(getCookieValue(request));
+            }
+            catch (SQLException e) {
+                System.err.println("Load session error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load session", "text/plain");
+                return;
+            }
+
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            try {
+                sessionServ.logout(getCookieValue(request));
+            }
+            catch (SQLException e) {
+                System.err.println("Logout user error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to log out", "text/plain");
+                return;
+            }
+
+            responseServ.sendRedirectWithCookie(os, "/", "SESSION_ID=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+            return;
+        }
+
         JsonObject jsonObject = null;
         if (!path.equals("/api/files/upload") && !path.endsWith("/upload")) {
             byte[] payloadBytes = is.readNBytes(contentLength);

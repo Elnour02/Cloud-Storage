@@ -59,6 +59,21 @@ public class SessionService {
         return sessionRepo.deleteExpiredSessions();
     }
 
+    public int logout(String sessionId) throws SQLException {
+        if (sessionId == null)
+            return 0;
+
+        String username = getUsername(sessionId);
+        if (username == null)
+            return 0;
+
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return 0;
+
+        return sessionRepo.deleteSessionsByUserId(userId);
+    }
+
     private String hashSessionId(String sessionId) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(sessionId.getBytes(StandardCharsets.UTF_8));

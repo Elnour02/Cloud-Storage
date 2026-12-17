@@ -61,4 +61,14 @@ public class SessionRepository {
         }
     }
 
+    public int deleteSessionsByUserId(Long userId) throws SQLException {
+        String sql = "DELETE FROM sessions WHERE user_id = ?";
+
+        try (Connection connection = database.getConnection();
+            PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            return statement.executeUpdate();
+        }
+    }
+
 }

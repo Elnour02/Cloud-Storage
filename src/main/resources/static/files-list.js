@@ -468,7 +468,7 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
     const requestController = fileListRequestController;
     const requestedPathSegments = [...getCurrentPathSegments()];
     const requestedBrowserPath = getBrowserPath(requestedPathSegments);
-    showFileListMessage(fileListBody, "Loading files");
+    showFileListMessage(fileListBody, "");
     try {
         const targetFolderId = requestedPathSegments.at(-1)?.id;
         const apiPath = targetFolderId ? `/api/files/${targetFolderId}` : "/api/files";

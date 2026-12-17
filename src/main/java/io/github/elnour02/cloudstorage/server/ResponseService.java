@@ -139,6 +139,24 @@ public class ResponseService {
         }
     }
 
+    public void sendRedirectWithCookie(OutputStream os, String location, String cookie) {
+        try {
+            String response =
+                    "HTTP/1.1 302 Found\r\n"
+                    + "Location: " + location + "\r\n"
+                    + "Set-Cookie: " + cookie + "\r\n"
+                    + "Content-Length: 0\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+        }
+        catch (IOException e) {
+            System.err.println("Send redirect error: " + e);
+        }
+    }
+
     private String encodeHeaderFilename(String fileName) {
         StringBuilder encoded = new StringBuilder();
         for (byte value : fileName.getBytes(StandardCharsets.UTF_8)) {
