@@ -213,7 +213,7 @@ public class FileService {
                 "-protocol_whitelist", "file",
                 "-i", videoPath.toString(),
                 "-frames:v", "1",
-                "-vf", "scale=72:72:force_original_aspect_ratio=increase,crop=72:72",
+                "-vf", "scale=192:192:force_original_aspect_ratio=increase,crop=192:192",
                 "-threads", "1",
                 "-q:v", "3",
                 "-y", thumbnailPath.toString()

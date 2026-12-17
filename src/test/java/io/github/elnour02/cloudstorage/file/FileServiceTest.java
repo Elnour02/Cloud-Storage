@@ -392,7 +392,7 @@ class FileServiceTest {
     }
 
     @Test
-    void createThumbnailCaches72PixelImageThumbnailWithFfmpeg(@TempDir Path tempDir) throws Exception {
+    void createThumbnailCaches192PixelImageThumbnailWithFfmpeg(@TempDir Path tempDir) throws Exception {
         String key = "550e8400-e29b-41d4-a716-446655440005.png";
         Path imagePath = tempDir.resolve(key);
         Files.writeString(imagePath, "image");
