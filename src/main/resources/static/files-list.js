@@ -9,6 +9,8 @@ function cancelThumbnailRequests(fileListBody) {
         if (!(thumbnail instanceof HTMLImageElement))
             return;
         thumbnail.removeAttribute("src");
+        thumbnail.classList.remove("thumbnail-loaded");
+        thumbnail.parentElement?.classList.remove("thumbnail-loaded");
         delete thumbnail.dataset.thumbnailSrc;
     });
     activeThumbnailRequests.forEach((request, thumbnail) => {
@@ -16,6 +18,8 @@ function cancelThumbnailRequests(fileListBody) {
         if (request.objectUrl)
             URL.revokeObjectURL(request.objectUrl);
         thumbnail.removeAttribute("src");
+        thumbnail.classList.remove("thumbnail-loaded");
+        thumbnail.parentElement?.classList.remove("thumbnail-loaded");
     });
     activeThumbnailRequests.clear();
 }
@@ -166,7 +170,11 @@ function createVideoThumbnail(file) {
     thumbnail.draggable = false;
     thumbnail.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
 
-    thumbnail.addEventListener("load", () => finishThumbnailRequest(thumbnail), { once: true });
+    thumbnail.addEventListener("load", () => {
+        thumbnail.classList.add("thumbnail-loaded");
+        wrapper.classList.add("thumbnail-loaded");
+        finishThumbnailRequest(thumbnail);
+    }, { once: true });
     const fallbackToFileIcon = () => {
         if (!wrapper.isConnected)
             return;
@@ -196,7 +204,10 @@ function createImageThumbnail(file) {
     thumbnail.decoding = "async";
     thumbnail.draggable = false;
     thumbnail.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
-    thumbnail.addEventListener("load", () => finishThumbnailRequest(thumbnail), { once: true });
+    thumbnail.addEventListener("load", () => {
+        thumbnail.classList.add("thumbnail-loaded");
+        finishThumbnailRequest(thumbnail);
+    }, { once: true });
     thumbnail.addEventListener("error", () => {
         finishThumbnailRequest(thumbnail);
         thumbnail.replaceWith(createFileIcon());

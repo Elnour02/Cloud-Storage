@@ -841,9 +841,17 @@ html.panel-open .breadcrumb-bar {
     width: 40px;
     height: 40px;
     flex-basis: 40px;
+    padding: 0;
     object-fit: cover;
-    background-color: #303030;
+    background-color: transparent;
+    border: 0;
     border-radius: 4px;
+    outline: 0;
+    opacity: 0;
+}
+
+.image-thumbnail.thumbnail-loaded {
+    opacity: 1;
 }
 
 .video-thumbnail {
@@ -859,8 +867,10 @@ html.panel-open .breadcrumb-bar {
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    background-color: #303030;
+    background-color: transparent;
+    border: 0;
     border-radius: 4px;
+    outline: 0;
 }
 
 .video-thumbnail-wrapper .image-thumbnail {
@@ -868,6 +878,10 @@ html.panel-open .breadcrumb-bar {
     height: 100%;
     flex: 0 0 100%;
     border-radius: 0;
+}
+
+.video-thumbnail-wrapper:not(.thumbnail-loaded) .video-play-icon {
+    opacity: 0;
 }
 
 .video-play-icon {
