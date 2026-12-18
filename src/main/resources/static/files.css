@@ -453,7 +453,7 @@ html.panel-open .breadcrumb-bar {
 
 .workspace-search-controls {
     display: flex;
-    flex: 0 1 284px;
+    flex: 0 0 284px;
     align-items: center;
     gap: 8px;
     min-width: 0;
@@ -637,6 +637,10 @@ html.panel-open .breadcrumb-bar {
     display: none;
 }
 
+.workspace:has(.file-browser.grid-view) .workspace-toolbar {
+    border-bottom: 1px solid #2355c9;
+}
+
 .file-browser.grid-view .file-list-body {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
@@ -655,7 +659,7 @@ html.panel-open .breadcrumb-bar {
         "name name"
         "modified actions";
     column-gap: 8px;
-    row-gap: 8px;
+    row-gap: 4px;
     padding: 12px;
     border: 0;
     border-radius: 10px;
@@ -668,7 +672,7 @@ html.panel-open .breadcrumb-bar {
     grid-template-rows: minmax(0, 1fr) auto;
     align-items: end;
     align-self: stretch;
-    gap: 8px;
+    gap: 4px;
     min-width: 0;
 }
 
@@ -676,18 +680,24 @@ html.panel-open .breadcrumb-bar {
     grid-row: 1;
     align-self: center;
     justify-self: center;
-    width: 96px;
-    height: 96px;
-    flex-basis: 96px;
+    width: 112px;
+    height: 112px;
+    flex-basis: 112px;
 }
 
 .file-browser.grid-view .file-name > .video-thumbnail-wrapper {
     grid-row: 1;
     align-self: center;
     justify-self: center;
-    width: 96px;
-    height: 96px;
-    flex-basis: 96px;
+    width: 112px;
+    height: 112px;
+    flex-basis: 112px;
+}
+
+.file-browser.grid-view .video-play-icon {
+    width: 42px;
+    height: 42px;
+    padding: 3px;
 }
 
 .file-browser.grid-view .file-name span {
@@ -718,6 +728,8 @@ html.panel-open .breadcrumb-bar {
 .file-browser.grid-view .directory-summary,
 .file-browser.grid-view .file-list-message {
     grid-column: 1 / -1;
+    width: calc(100% + 32px);
+    margin-left: -16px;
 }
 
 .file-row + .file-row {
