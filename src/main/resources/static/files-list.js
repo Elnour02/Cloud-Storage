@@ -381,7 +381,21 @@ function createFileRow(file, currentPathSegments, navigateToPath, openRenameDial
     modifiedCell.className = "file-detail";
     modifiedCell.setAttribute("role", "cell");
     const modifiedAt = new Date(file.modifiedAt);
-    modifiedCell.textContent = Number.isNaN(modifiedAt.getTime()) ? "Unknown" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(modifiedAt);
+    const isValidModifiedAt = !Number.isNaN(modifiedAt.getTime());
+    const fullDate = isValidModifiedAt
+        ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(modifiedAt)
+        : "Unknown";
+    const monthYearDate = isValidModifiedAt
+        ? new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" }).format(modifiedAt)
+        : "Unknown";
+
+    const fullDateLabel = document.createElement("span");
+    fullDateLabel.className = "file-detail-date-full";
+    fullDateLabel.textContent = fullDate;
+    const monthYearLabel = document.createElement("span");
+    monthYearLabel.className = "file-detail-date-month-year";
+    monthYearLabel.textContent = monthYearDate;
+    modifiedCell.append(fullDateLabel, monthYearLabel);
 
     const sizeCell = document.createElement("span");
     sizeCell.className = "file-detail";

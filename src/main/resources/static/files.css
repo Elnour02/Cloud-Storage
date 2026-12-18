@@ -643,11 +643,12 @@ html.panel-open .breadcrumb-bar {
 
 .file-browser.grid-view .file-list-body {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     align-content: start;
     align-items: stretch;
     gap: 16px;
     padding: 16px;
+    overflow-x: hidden;
 }
 
 .file-browser.grid-view .file-row {
@@ -730,6 +731,18 @@ html.panel-open .breadcrumb-bar {
     grid-column: 1 / -1;
     width: calc(100% + 32px);
     margin-left: -16px;
+}
+
+.file-browser.grid-view .file-list-message {
+    width: 100%;
+    min-height: 0;
+    margin: 24px;
+}
+
+.file-browser.grid-view .file-list-body:has(.file-list-message) {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
 }
 
 .file-row + .file-row {
@@ -933,6 +946,10 @@ html.panel-open .breadcrumb-bar {
     white-space: nowrap;
 }
 
+.file-detail-date-month-year {
+    display: none;
+}
+
 .panel-toggle {
     position: absolute;
     top: 12px;
@@ -1037,6 +1054,84 @@ html.panel-open .breadcrumb-bar {
     .file-row > :nth-child(3),
     .directory-summary > :nth-child(3) {
         text-align: right;
+    }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+    .file-browser.grid-view .file-list-body {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        padding: 8px;
+    }
+
+    .file-browser.grid-view .file-row {
+        min-height: 150px;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(90px, 1fr) 32px;
+        grid-template-areas:
+            "name"
+            "modified";
+        padding: 8px;
+        column-gap: 4px;
+    }
+
+    .file-browser.grid-view .file-row-action-cell {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        align-self: auto;
+    }
+
+    .file-browser.grid-view .file-row {
+        position: relative;
+    }
+
+    .file-browser.grid-view .file-name {
+        gap: 4px;
+    }
+
+    .file-browser.grid-view .file-name > .item-icon,
+    .file-browser.grid-view .file-name > .video-thumbnail-wrapper {
+        width: 72px;
+        height: 72px;
+        flex-basis: 72px;
+    }
+
+    .file-browser.grid-view .video-play-icon {
+        width: 27px;
+        height: 27px;
+        padding: 2px;
+    }
+
+    .file-browser.grid-view .file-name span,
+    .file-browser.grid-view .file-row > :nth-child(2) {
+        display: block;
+    }
+
+    .file-browser.grid-view .file-row > :nth-child(2) {
+        width: 100%;
+        overflow: visible;
+        white-space: normal;
+    }
+
+    .file-browser.grid-view .file-detail-date-full {
+        display: none;
+    }
+
+    .file-browser.grid-view .file-detail-date-month-year {
+        display: inline;
+    }
+
+    .file-browser.grid-view .directory-summary,
+    .file-browser.grid-view .file-list-message {
+        width: calc(100% + 16px);
+        margin-left: -8px;
+    }
+}
+
+@media (max-width: 1000px) and (orientation: landscape) {
+    .file-browser.grid-view .file-list-body {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 }
 
