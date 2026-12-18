@@ -77,6 +77,18 @@ let currentSection = "all-files";
 let currentPathSegments = getPathSegmentsFromLocation();
 let renamingFile = null;
 let currentUsername = null;
+const viewModeStorageKey = "fileBrowserViewMode";
+
+function getStoredGridViewEnabled() {
+    try {
+        const storedViewMode = window.localStorage.getItem(viewModeStorageKey);
+        return storedViewMode === "grid";
+    }
+    catch (error) {
+        console.error("Unable to read the file view preference:", error);
+        return false;
+    }
+}
 
 function setUserMenuOpen(isOpen) {
     userMenu.hidden = !isOpen;
@@ -125,6 +137,13 @@ function setGridViewEnabled(isEnabled) {
     const label = isEnabled ? "Switch to list view" : "Switch to grid view";
     viewToggleButton.setAttribute("aria-label", label);
     viewToggleButton.title = label;
+
+    try {
+        window.localStorage.setItem(viewModeStorageKey, isEnabled ? "grid" : "list");
+    }
+    catch (error) {
+        console.error("Unable to save the file view preference:", error);
+    }
 }
 
 function navigateToPath(segments, updateHistory = true) {
@@ -533,5 +552,6 @@ async function loadCurrentUser() {
 }
 
 loadCurrentUser();
+setGridViewEnabled(getStoredGridViewEnabled());
 loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
 renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
