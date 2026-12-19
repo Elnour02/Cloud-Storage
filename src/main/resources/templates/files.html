@@ -116,9 +116,18 @@
             <section class="file-browser" aria-label="Files and folders">
                 <div class="file-list" role="table" aria-label="Files and folders">
                     <div class="file-list-header" role="row">
-                        <span role="columnheader">Name</span>
-                        <span role="columnheader">Last modified</span>
-                        <span role="columnheader">Size</span>
+                        <button class="file-sort-button" type="button" data-sort-column="name" role="columnheader" aria-sort="none">
+                            <span>Name</span>
+                            <span class="file-sort-arrow" aria-hidden="true"></span>
+                        </button>
+                        <button class="file-sort-button" type="button" data-sort-column="modified" role="columnheader" aria-sort="none">
+                            <span>Last modified</span>
+                            <span class="file-sort-arrow" aria-hidden="true"></span>
+                        </button>
+                        <button class="file-sort-button" type="button" data-sort-column="size" role="columnheader" aria-sort="none">
+                            <span>Size</span>
+                            <span class="file-sort-arrow" aria-hidden="true"></span>
+                        </button>
                         <span role="columnheader" aria-label="Actions"></span>
                     </div>
                     <div class="file-list-body" role="rowgroup">

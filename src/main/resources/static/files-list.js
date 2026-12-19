@@ -486,7 +486,7 @@ function restorePreviewReturnPosition(fileListBody, browserPath) {
     }
 }
 
-export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath, openRenameDialog) {
+export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath, openRenameDialog, getFileSort) {
     disconnectThumbnailObserver(fileListBody);
     fileListRequestController?.abort();
     fileListRequestController = new AbortController();
@@ -511,6 +511,26 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
 
         if (getCurrentSection() !== "all-files" || getBrowserPath(getCurrentPathSegments()) !== requestedBrowserPath)
             return;
+
+        const sort = getFileSort?.();
+        if (sort?.column && sort?.direction) {
+            files.sort((left, right) => {
+                if (left.isDirectory !== right.isDirectory)
+                    return left.isDirectory ? -1 : 1;
+
+                let comparison = 0;
+                if (sort.column === "size")
+                    comparison = left.size - right.size;
+                else if (sort.column === "modified")
+                    comparison = new Date(left.modifiedAt).getTime() - new Date(right.modifiedAt).getTime();
+                else
+                    comparison = left.name.localeCompare(right.name, undefined, { sensitivity: "base", numeric: true });
+
+                if (comparison === 0)
+                    comparison = left.name.localeCompare(right.name, undefined, { sensitivity: "base", numeric: true });
+                return sort.direction === "desc" ? -comparison : comparison;
+            });
+        }
 
         const rows = files.map((file) => {
             if (

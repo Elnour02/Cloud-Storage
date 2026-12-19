@@ -609,6 +609,37 @@ html.panel-open .breadcrumb-bar {
     border-bottom: 1px solid #2355c9;
 }
 
+.file-sort-button {
+    display: inline-flex;
+    width: fit-content;
+    min-height: 32px;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.file-sort-button:hover,
+.file-sort-button:focus-visible {
+    color: #fff;
+}
+
+.file-sort-button:focus-visible {
+    outline: 2px solid #048acd;
+    outline-offset: 2px;
+}
+
+.file-sort-arrow {
+    width: 8px;
+    font-size: 10px;
+    line-height: 1;
+    text-align: left;
+}
+
 .file-list-body {
     display: flex;
     flex-direction: column;
@@ -631,14 +662,6 @@ html.panel-open .breadcrumb-bar {
 .file-row {
     min-height: 50px;
     font-size: 14px;
-}
-
-.file-browser.grid-view .file-list-header {
-    display: none;
-}
-
-.workspace:has(.file-browser.grid-view) .workspace-toolbar {
-    border-bottom: 1px solid #2355c9;
 }
 
 .file-browser.grid-view .file-list-body {
@@ -726,23 +749,17 @@ html.panel-open .breadcrumb-bar {
     display: none;
 }
 
-.file-browser.grid-view .directory-summary,
-.file-browser.grid-view .file-list-message {
+.file-browser.grid-view .directory-summary {
     grid-column: 1 / -1;
     width: calc(100% + 32px);
     margin-left: -16px;
-}
-
-.file-browser.grid-view .file-list-message {
-    width: 100%;
-    min-height: 0;
-    margin: 24px;
 }
 
 .file-browser.grid-view .file-list-body:has(.file-list-message) {
     display: flex;
     align-items: stretch;
     justify-content: center;
+    padding: 0;
 }
 
 .file-row + .file-row {
@@ -1122,8 +1139,7 @@ html.panel-open .breadcrumb-bar {
         display: inline;
     }
 
-    .file-browser.grid-view .directory-summary,
-    .file-browser.grid-view .file-list-message {
+    .file-browser.grid-view .directory-summary {
         width: calc(100% + 16px);
         margin-left: -8px;
     }

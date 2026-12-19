@@ -33,6 +33,7 @@ const fileListBody = document.querySelector(".file-list-body");
 const viewToggleButton = document.querySelector(".view-toggle");
 const gridViewIcon = document.querySelector(".grid-view-icon");
 const listViewIcon = document.querySelector(".list-view-icon");
+const fileSortButtons = document.querySelectorAll(".file-sort-button");
 const narrowViewport = window.matchMedia("(max-width: 800px), (max-width: 1000px) and (max-height: 500px) and (orientation: landscape)");
 const portraitPhone = window.matchMedia("(max-width: 640px) and (orientation: portrait)");
 
@@ -68,7 +69,8 @@ if (
     !(fileListBody instanceof HTMLElement) ||
     !(viewToggleButton instanceof HTMLButtonElement) ||
     !(gridViewIcon instanceof SVGSVGElement) ||
-    !(listViewIcon instanceof SVGSVGElement)
+    !(listViewIcon instanceof SVGSVGElement) ||
+    fileSortButtons.length !== 3
 ) {
     throw new Error("The left-panel toggle could not be initialized");
 }
@@ -78,6 +80,60 @@ let currentPathSegments = getPathSegmentsFromLocation();
 let renamingFile = null;
 let currentUsername = null;
 const viewModeStorageKey = "fileBrowserViewMode";
+const sortStorageKey = "fileBrowserSort";
+let fileSort = getStoredFileSort();
+
+function getStoredFileSort() {
+    try {
+        const storedSort = JSON.parse(window.localStorage.getItem(sortStorageKey));
+        if (
+            storedSort &&
+            ["name", "modified", "size"].includes(storedSort.column) &&
+            ["asc", "desc"].includes(storedSort.direction)
+        )
+            return storedSort;
+    }
+    catch (error) {
+        console.error("Unable to read the file sort preference:", error);
+    }
+    return { column: "name", direction: "asc" };
+}
+
+function saveFileSort() {
+    try {
+        window.localStorage.setItem(sortStorageKey, JSON.stringify(fileSort));
+    }
+    catch (error) {
+        console.error("Unable to save the file sort preference:", error);
+    }
+}
+
+function updateFileSortButtons() {
+    fileSortButtons.forEach((button) => {
+        if (!(button instanceof HTMLButtonElement))
+            return;
+        const isEnabled = button.dataset.sortColumn === fileSort.column;
+        button.setAttribute("aria-sort", isEnabled ? (fileSort.direction === "asc" ? "ascending" : "descending") : "none");
+        const arrow = button.querySelector(".file-sort-arrow");
+        if (arrow)
+            arrow.textContent = isEnabled ? (fileSort.direction === "asc" ? "↑" : "↓") : "";
+    });
+}
+
+fileSortButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+        const column = button.dataset.sortColumn;
+        if (!["name", "modified", "size"].includes(column))
+            return;
+        fileSort = {
+            column,
+            direction: fileSort.column === column && fileSort.direction === "asc" ? "desc" : "asc"
+        };
+        saveFileSort();
+        updateFileSortButtons();
+        loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
+    });
+});
 
 function getStoredGridViewEnabled() {
     try {
@@ -161,7 +217,7 @@ function navigateToPath(segments, updateHistory = true) {
         window.history.pushState({}, "", browserPath);
 
     renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
-    loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
+    loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
 }
 
 function getFileNameWithoutExtension(name) {
@@ -317,7 +373,7 @@ async function startUpload(input, files) {
         input.value = "";
         uploadDoneButton.hidden = false;
         if (uploadedCount > 0)
-            loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
+            loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
     }
 }
 
@@ -399,7 +455,7 @@ createFolderForm.addEventListener("submit", async (event) => {
 
         createFolderDialog.close();
         renamingFile = null;
-        loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
+        loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
     }
     catch (error) {
         console.error(renamingFile ? "Unable to rename file or folder:" : "Unable to create folder:", error);
@@ -553,5 +609,6 @@ async function loadCurrentUser() {
 
 loadCurrentUser();
 setGridViewEnabled(getStoredGridViewEnabled());
-loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog);
+updateFileSortButtons();
+loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
 renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
