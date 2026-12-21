@@ -1,10 +1,9 @@
 services:
-  db:
-    image: cloudserver-db:1.0
+  postgres:
     platform: linux/amd64
     build:
       context: .
-      dockerfile: database/Dockerfile
+      dockerfile: postgres/Dockerfile
     environment:
       POSTGRES_DB: cloud_storage
       POSTGRES_USER: ${DB_USER:?Set DB_USER in .env}
@@ -24,10 +23,10 @@ services:
     build: .
     env_file: .env
     environment:
-      DB_URL: jdbc:postgresql://db:5432/cloud_storage
+      DB_URL: jdbc:postgresql://postgres:5432/cloud_storage
       STORAGE_PATH: /app/storage
     depends_on:
-      db:
+      postgres:
         condition: service_healthy
     ports:
       - "${PORT:-8080}:${PORT:-8080}"
@@ -35,6 +34,43 @@ services:
       - type: bind
         source: ${STORAGE_HOST_PATH:?Set STORAGE_HOST_PATH in .env}
         target: /app/storage
+    restart: unless-stopped
+
+  nginx:
+    platform: linux/amd64
+    build:
+      context: ./nginx
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+    restart: unless-stopped
+
+  certbot:
+    image: certbot/certbot
+    pid: "service:nginx"
+    depends_on:
+      - nginx
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/lib:/var/lib/letsencrypt
+      - ./certbot/www:/var/www/certbot
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        trap exit TERM
+        while :; do
+          certbot renew --quiet --deploy-hook 'kill -HUP 1'
+          sleep 24h & wait $${!}
+        done
     restart: unless-stopped
 
 volumes:

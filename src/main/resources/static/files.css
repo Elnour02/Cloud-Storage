@@ -634,10 +634,20 @@ html.panel-open .breadcrumb-bar {
 }
 
 .file-sort-arrow {
-    width: 8px;
-    font-size: 10px;
-    line-height: 1;
-    text-align: left;
+    display: none;
+    width: 0;
+    height: 0;
+    border-right: 5px solid transparent;
+    border-bottom: 7px solid currentColor;
+    border-left: 5px solid transparent;
+}
+
+.file-sort-arrow.is-active {
+    display: block;
+}
+
+.file-sort-arrow.is-descending {
+    transform: rotate(180deg);
 }
 
 .file-list-body {

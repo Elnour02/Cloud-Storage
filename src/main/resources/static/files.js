@@ -116,7 +116,8 @@ function updateFileSortButtons() {
         button.setAttribute("aria-sort", isEnabled ? (fileSort.direction === "asc" ? "ascending" : "descending") : "none");
         const arrow = button.querySelector(".file-sort-arrow");
         if (arrow)
-            arrow.textContent = isEnabled ? (fileSort.direction === "asc" ? "↑" : "↓") : "";
+            arrow.classList.toggle("is-descending", isEnabled && fileSort.direction === "desc");
+            arrow.classList.toggle("is-active", isEnabled);
     });
 }
 

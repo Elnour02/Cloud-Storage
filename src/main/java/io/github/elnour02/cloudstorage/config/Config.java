@@ -7,6 +7,14 @@ public class Config {
 
     private final Map<String, String> env = System.getenv();
 
+    public boolean getHttpsEnabled() {
+        String value = env.get("HTTPS_ENABLED");
+        if (value == null || value.isEmpty())
+            throw new IllegalStateException("HTTPS_ENABLED environment variable is not set or empty");
+
+        return Boolean.parseBoolean(value);
+    }
+
     public int getPort() {
         String value = env.get("PORT");
         if (value == null || value.isEmpty()) 

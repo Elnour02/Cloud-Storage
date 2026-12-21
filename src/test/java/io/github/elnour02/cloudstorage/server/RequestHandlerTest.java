@@ -46,6 +46,7 @@ class RequestHandlerTest {
         auth = mock(AuthService.class);
         session = mock(SessionService.class);
         files = mock(FileService.class);
+        when(config.getHttpsEnabled()).thenReturn(true);
         handler = new RequestHandler(config, response, auth, session, files);
     }
 
@@ -135,11 +136,7 @@ class RequestHandlerTest {
         handler.handlePost(new ByteArrayInputStream(body), output, "/api/user/me/logout", body.length, request);
 
         verify(session).logout("abc=123");
-        verify(response).sendRedirectWithCookie(
-                output,
-                "/",
-                "SESSION_ID=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
-        );
+        verify(response).sendRedirectWithCookie(output, "/", "SESSION_ID=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
     }
 
     @Test
@@ -305,7 +302,7 @@ class RequestHandlerTest {
                 eq(output),
                 eq("200 OK"),
                 eq("Received"),
-                eq("SESSION_ID=session-token; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400"),
+                eq("SESSION_ID=session-token; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400"),
                 eq("text/plain"));
     }
 
@@ -323,6 +320,25 @@ class RequestHandlerTest {
                 eq(output),
                 eq("201 Created"),
                 eq("Created"),
+                eq("SESSION_ID=session-token; Path=/; HttpOnly; Secure; SameSite=Lax"),
+                eq("text/plain"));
+    }
+
+    @Test
+    void loginOverHttpDoesNotSetSecureCookie() throws Exception {
+        String body = "{\"username\":\"alice\",\"password\":\"password1\",\"rememberMe\":false}";
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        when(config.getHttpsEnabled()).thenReturn(false);
+        when(auth.login("alice", "password1")).thenReturn(AuthService.AuthResult.SUCCESS);
+        when(session.createSession("alice", false)).thenReturn("session-token");
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handlePost(new ByteArrayInputStream(bytes), output, "/api/auth/login", bytes.length, new ArrayList<>());
+
+        verify(response).sendTextResponseWithCookie(
+                eq(output),
+                eq("200 OK"),
+                eq("Received"),
                 eq("SESSION_ID=session-token; Path=/; HttpOnly; SameSite=Lax"),
                 eq("text/plain"));
     }

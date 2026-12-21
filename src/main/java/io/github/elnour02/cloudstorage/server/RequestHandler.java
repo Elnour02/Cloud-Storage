@@ -418,7 +418,11 @@ public class RequestHandler {
                 return;
             }
 
-            responseServ.sendRedirectWithCookie(os, "/", "SESSION_ID=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+            String logoutCookie = "SESSION_ID=; Path=/; HttpOnly";
+            if (config.getHttpsEnabled())
+                logoutCookie += "; Secure";
+            logoutCookie += "; SameSite=Lax; Max-Age=0";
+            responseServ.sendRedirectWithCookie(os, "/", logoutCookie);
             return;
         }
 
@@ -643,7 +647,10 @@ public class RequestHandler {
                         break;
                     }
 
-                    String cookie = "SESSION_ID=" + newSessionId + "; Path=/" + "; HttpOnly" + "; SameSite=Lax";
+                    String cookie = "SESSION_ID=" + newSessionId + "; Path=/" + "; HttpOnly";
+                    if (config.getHttpsEnabled())
+                        cookie += "; Secure";
+                    cookie += "; SameSite=Lax";
                     if (rememberMe)
                         cookie += "; Max-Age=" + config.getPersistentCookieMaxAge();
 
