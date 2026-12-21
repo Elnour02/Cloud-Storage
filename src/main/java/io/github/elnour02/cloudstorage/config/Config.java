@@ -7,20 +7,20 @@ public class Config {
 
     private final Map<String, String> env = System.getenv();
 
-    public boolean getHttpsEnabled() {
-        String value = env.get("HTTPS_ENABLED");
-        if (value == null || value.isEmpty())
-            throw new IllegalStateException("HTTPS_ENABLED environment variable is not set or empty");
-
-        return Boolean.parseBoolean(value);
-    }
-
     public int getPort() {
         String value = env.get("PORT");
         if (value == null || value.isEmpty()) 
             throw new IllegalStateException("PORT environment variable is not set or empty");
         
         return Integer.parseInt(value);
+    }
+
+    public boolean getHttpsEnabled() {
+        String value = env.get("HTTPS_ENABLED");
+        if (value == null || value.isEmpty())
+            throw new IllegalStateException("HTTPS_ENABLED environment variable is not set or empty");
+
+        return Boolean.parseBoolean(value);
     }
 
     public String getDatabaseUrl() {
@@ -71,18 +71,18 @@ public class Config {
         return Integer.parseInt(value);
     }
 
-    public int getPersistentCookieMaxAge() {
-        String value = env.get("PERSISTENT_COOKIE_MAX_AGE");
-        if (value == null || value.isEmpty()) 
-            throw new IllegalStateException("PERSISTENT_COOKIE_MAX_AGE environment variable is not set or empty");
-        
-        return Integer.parseInt(value);
-    }
-
     public int getSessionCookieMaxAge() {
         String value = env.get("SESSION_COOKIE_MAX_AGE");
         if (value == null || value.isEmpty()) 
             throw new IllegalStateException("SESSION_COOKIE_MAX_AGE environment variable is not set or empty");
+        
+        return Integer.parseInt(value);
+    }
+
+    public int getPersistentCookieMaxAge() {
+        String value = env.get("PERSISTENT_COOKIE_MAX_AGE");
+        if (value == null || value.isEmpty()) 
+            throw new IllegalStateException("PERSISTENT_COOKIE_MAX_AGE environment variable is not set or empty");
         
         return Integer.parseInt(value);
     }
