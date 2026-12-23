@@ -28,11 +28,11 @@ public class Database implements AutoCloseable {
         poolConfig.setMaximumPoolSize(maxConnections);
         poolConfig.setMinimumIdle(minIdle);
 
+        dataSource = new HikariDataSource(poolConfig);
+
         System.out.println("Available physical processors: " + processor.getPhysicalProcessorCount());
         System.out.println("Maximum database connections: " + maxConnections);
         System.out.println("Minimum database idle connections: " + minIdle);
-
-        dataSource = new HikariDataSource(poolConfig);
     }
 
     public Connection getConnection() throws SQLException {

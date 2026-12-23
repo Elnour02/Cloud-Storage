@@ -23,12 +23,14 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.apache.tika.Tika;
+import oshi.SystemInfo;
 
 import io.github.elnour02.cloudstorage.config.Config;
 import io.github.elnour02.cloudstorage.user.UserRepository;
@@ -87,6 +89,7 @@ public class FileService {
     private final Config config;
     private final Tika tika;
     private final ConcurrentHashMap<Path, CompletableFuture<Path>> thumbnailRequests;
+    private final Semaphore thumbnailPermits;
 
     public FileService(FileRepository fileRepo, UserRepository userRepo, Config config) {
         this.fileRepo = fileRepo;
@@ -94,6 +97,11 @@ public class FileService {
         this.config = config;
         this.tika = new Tika();
         thumbnailRequests = new ConcurrentHashMap<>();
+        int cpuCores = Math.min(new SystemInfo().getHardware().getProcessor().getPhysicalProcessorCount(), Runtime.getRuntime().availableProcessors());
+        int maxConcurrentThumbnails = Math.max(1, cpuCores / 2);
+        thumbnailPermits = new Semaphore(maxConcurrentThumbnails, true);
+
+        System.out.println("Maximum concurrent thumbnail generations: " + maxConcurrentThumbnails);
     }
 
     public ArrayList<Map<String, Object>> getFolderContents(String username, long folderId) throws SQLException {
@@ -206,6 +214,23 @@ public class FileService {
     }
 
     void generateVideoThumbnail(Path videoPath, Path thumbnailPath) throws IOException {
+        try {
+            thumbnailPermits.acquire();
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting to generate a video thumbnail", e);
+        }
+
+        try {
+            runFfmpeg(videoPath, thumbnailPath);
+        }
+        finally {
+            thumbnailPermits.release();
+        }
+    }
+
+    private void runFfmpeg(Path videoPath, Path thumbnailPath) throws IOException {
         Process process = new ProcessBuilder(
                 "ffmpeg",
                 "-nostdin",

@@ -3,10 +3,9 @@ package io.github.elnour02.cloudstorage.server;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 
 import io.github.elnour02.cloudstorage.config.Config;
 
@@ -23,22 +22,13 @@ public class Server {
     }
 
     public void start() {
-        int availableProcessors = Runtime.getRuntime().availableProcessors();
-        int workerCount = Math.max(config.getMinWorkers(), availableProcessors * config.getWorkersPerProcessor());
-        int queueCapacity = config.getQueueCapacity();
+        int maxConnections = config.getMaxConnections();
+        Semaphore connectionPermits = new Semaphore(maxConnections);
 
-        ThreadPoolExecutor requestExecutor = new ThreadPoolExecutor(
-                workerCount,
-                workerCount,
-                0L,
-                TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<>(queueCapacity),
-                new ThreadPoolExecutor.AbortPolicy()
-        );
+        ExecutorService requestExecutor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("request-", 0).factory());
 
-        System.out.println("Available logical processors: " + availableProcessors);
-        System.out.println("Request worker threads: " + workerCount);
-        System.out.println("Request queue capacity: " + queueCapacity);
+        System.out.println("Available logical processors: " + Runtime.getRuntime().availableProcessors());
+        System.out.println("Maximum concurrent connections: " + maxConnections);
 
         running = true;
 
@@ -51,10 +41,17 @@ public class Server {
             while (running) {
                 Socket s = ss.accept();
 
-                try {
-                    requestExecutor.execute(() -> reqHandler.handleRequest(s));
+                if (connectionPermits.tryAcquire()) {
+                    requestExecutor.execute(() -> {
+                        try {
+                            reqHandler.handleRequest(s);
+                        }
+                        finally {
+                            connectionPermits.release();
+                        }
+                    });
                 }
-                catch (RejectedExecutionException e) {
+                else {
                     System.out.println("Request rejected: server is overloaded");
 
                     try {

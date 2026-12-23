@@ -47,26 +47,10 @@ public class Config {
         return value;
     }
 
-    public int getMinWorkers() {
-        String value = env.get("MIN_WORKERS");
+    public int getMaxConnections() {
+        String value = env.get("MAX_CONNECTIONS");
         if (value == null || value.isEmpty()) 
-            throw new IllegalStateException("MIN_WORKERS environment variable is not set or empty");
-        
-        return Integer.parseInt(value);
-    }
-
-    public int getWorkersPerProcessor() {
-        String value = env.get("WORKERS_PER_PROCESSOR");
-        if (value == null || value.isEmpty()) 
-            throw new IllegalStateException("WORKERS_PER_PROCESSOR environment variable is not set or empty");
-        
-        return Integer.parseInt(value);
-    }
-
-    public int getQueueCapacity() {
-        String value = env.get("QUEUE_CAPACITY");
-        if (value == null || value.isEmpty()) 
-            throw new IllegalStateException("QUEUE_CAPACITY environment variable is not set or empty");
+            throw new IllegalStateException("MAX_CONNECTIONS environment variable is not set or empty");
         
         return Integer.parseInt(value);
     }

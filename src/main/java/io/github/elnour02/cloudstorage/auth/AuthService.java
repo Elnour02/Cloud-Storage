@@ -5,9 +5,11 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.sql.SQLException;
 import java.util.Base64;
+import java.util.concurrent.Semaphore;
 
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
 import org.bouncycastle.crypto.params.Argon2Parameters;
+import oshi.SystemInfo;
 
 import io.github.elnour02.cloudstorage.user.UserRepository;
 import io.github.elnour02.cloudstorage.user.User;
@@ -21,10 +23,21 @@ public class AuthService {
         USERNAME_ALREADY_EXISTS
     }
 
+    private static final long ARGON2_MEMORY_BYTES = 65536L * 1024;
+
     private final UserRepository userRepo;
+    private final Semaphore hashPermits;
 
     public AuthService(UserRepository userRepository) {
         this.userRepo = userRepository;
+
+        int cpuCores = Math.min(new SystemInfo().getHardware().getProcessor().getPhysicalProcessorCount(), Runtime.getRuntime().availableProcessors());
+        int byProcessors = Math.max(1, cpuCores / 2);
+        int byMemory = (int) Math.max(1, Runtime.getRuntime().maxMemory() / 4 / ARGON2_MEMORY_BYTES);
+        int maxConcurrentHashes = Math.min(byProcessors, byMemory);
+        this.hashPermits = new Semaphore(maxConcurrentHashes, true);
+
+        System.out.println("Maximum concurrent password hashes: " + maxConcurrentHashes);
     }
 
     public AuthResult login(String username, String password) throws SQLException {
@@ -124,17 +137,19 @@ public class AuthService {
         Argon2Parameters parameters = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
                 .withVersion(Argon2Parameters.ARGON2_VERSION_13)
                 .withIterations(3)
-                .withMemoryAsKB(65536)
+                .withMemoryAsKB((int) (ARGON2_MEMORY_BYTES / 1024))
                 .withParallelism(1)
                 .withSalt(salt)
                 .build();
 
+        hashPermits.acquireUninterruptibly();
         try {
             Argon2BytesGenerator generator = new Argon2BytesGenerator();
             generator.init(parameters);
             generator.generateBytes(passwordBytes, hash);
         }
         finally {
+            hashPermits.release();
             java.util.Arrays.fill(passwordBytes, (byte) 0);
         }
     } 
