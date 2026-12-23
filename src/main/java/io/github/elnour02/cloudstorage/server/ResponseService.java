@@ -1,5 +1,6 @@
 package io.github.elnour02.cloudstorage.server;
 
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -8,6 +9,50 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class ResponseService {
+
+    @FunctionalInterface
+    public interface BodyWriter {
+        void writeTo(OutputStream out) throws IOException;
+    }
+
+    private static final class ChunkedOutputStream extends OutputStream {
+        private static final byte[] CRLF = { '\r', '\n' };
+
+        private final OutputStream out;
+
+        ChunkedOutputStream(OutputStream out) {
+            this.out = out;
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            write(new byte[] { (byte) b }, 0, 1);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            if (len == 0)
+                return;
+            out.write((Integer.toHexString(len) + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(b, off, len);
+            out.write(CRLF);
+        }
+
+        @Override
+        public void flush() throws IOException {
+            out.flush();
+        }
+
+        @Override
+        public void close() throws IOException {
+            flush();
+        }
+
+        void finish() throws IOException {
+            out.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+        }
+    }
 
     public void sendFile(OutputStream os, String resourceName, String contentType) {
         try {
@@ -97,6 +142,29 @@ public class ResponseService {
         }
         catch (IOException e) {
             System.err.println("Send file download error: " + e);
+        }
+    }
+
+    public void sendStreamingDownloadResponse(OutputStream os, String fileName, String contentType, BodyWriter writer) {
+        try {
+            String response =
+                    "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
+                    + "Content-Disposition: attachment; filename*=UTF-8''" + encodeHeaderFilename(fileName) + "\r\n"
+                    + "Transfer-Encoding: chunked\r\n"
+                    + "X-Content-Type-Options: nosniff\r\n"
+                    + "Connection: close\r\n"
+                    + "\r\n";
+
+            os.write(response.getBytes(StandardCharsets.US_ASCII));
+            os.flush();
+
+            ChunkedOutputStream chunked = new ChunkedOutputStream(os);
+            writer.writeTo(new BufferedOutputStream(chunked, 64 * 1024));
+            chunked.finish();
+        }
+        catch (IOException e) {
+            System.err.println("Send streaming download error: " + e);
         }
     }
 

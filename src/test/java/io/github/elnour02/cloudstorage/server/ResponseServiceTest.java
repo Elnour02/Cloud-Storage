@@ -2,10 +2,12 @@ package io.github.elnour02.cloudstorage.server;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -75,6 +77,37 @@ class ResponseServiceTest {
         assertTrue(response.headers().contains("Content-Length: " + fileBytes.length + "\r\n"));
         assertTrue(response.headers().contains("X-Content-Type-Options: nosniff\r\n"));
         assertArrayEquals(fileBytes, response.body());
+    }
+
+    @Test
+    void sendsStreamingDownloadAsChunkedBodyWithTerminator() {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        responseService.sendStreamingDownloadResponse(output, "Photos.zip", "application/zip", out -> {
+            out.write("hello ".getBytes(StandardCharsets.US_ASCII));
+            out.write("world".getBytes(StandardCharsets.US_ASCII));
+            out.close();
+        });
+
+        Response response = parse(output);
+        assertTrue(response.headers().startsWith("HTTP/1.1 200 OK\r\n"));
+        assertTrue(response.headers().contains("Transfer-Encoding: chunked\r\n"));
+        assertTrue(response.headers().contains("Content-Disposition: attachment; filename*=UTF-8''Photos.zip\r\n"));
+        assertFalse(response.headers().contains("Content-Length"));
+        assertEquals("b\r\nhello world\r\n0\r\n\r\n", new String(response.body(), StandardCharsets.US_ASCII));
+    }
+
+    @Test
+    void streamingDownloadOmitsTerminatorWhenWriterFails() {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        responseService.sendStreamingDownloadResponse(output, "Photos.zip", "application/zip", out -> {
+            out.write("partial".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            throw new IOException("disk error");
+        });
+
+        assertEquals("7\r\npartial\r\n", new String(parse(output).body(), StandardCharsets.US_ASCII));
     }
 
     @Test

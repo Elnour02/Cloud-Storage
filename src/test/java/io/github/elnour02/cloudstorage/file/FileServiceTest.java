@@ -17,8 +17,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.io.ByteArrayInputStream;
 import java.io.EOFException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -260,7 +261,7 @@ class FileServiceTest {
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getDownloadTree(42L, 11L)).thenReturn(List.of(new DownloadEntry("archive.bin", key, "application/octet-stream", false)));
 
-        try (FileService.Download download = fileService.createDownload("alice", 11L)) {
+        try (FileService.Download download = (FileService.Download) fileService.createDownload("alice", 11L)) {
             assertNotNull(download);
             assertEquals("archive.bin", download.fileName());
             assertEquals("application/octet-stream", download.contentType());
@@ -280,7 +281,7 @@ class FileServiceTest {
     }
 
     @Test
-    void createDownloadCreatesFolderZipAndCloseDeletesIt(@TempDir Path tempDir) throws Exception {
+    void createDownloadStreamsFolderZipWithoutTemporaryFile(@TempDir Path tempDir) throws Exception {
         String key = "550e8400-e29b-41d4-a716-446655440001.txt";
         Files.writeString(tempDir.resolve(key), "nested contents");
         when(config.getStoragePath()).thenReturn(tempDir);
@@ -290,24 +291,35 @@ class FileServiceTest {
                 new DownloadEntry("Photos/nested.txt", key, "text/plain", false)
         ));
 
-        try (FileService.Download download = fileService.createDownload("alice", 12L)) {
-            assertNotNull(download);
-            assertEquals("Photos.zip", download.fileName());
-            assertEquals("application/zip", download.contentType());
-            assertTrue(download.temporary());
+        FileService.FolderDownload download = (FileService.FolderDownload) fileService.createDownload("alice", 12L);
+        assertEquals("Photos.zip", download.fileName());
 
-            try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(download.path()))) {
-                ZipEntry folder = zip.getNextEntry();
-                assertEquals("Photos/", folder.getName());
-                ZipEntry file = zip.getNextEntry();
-                assertEquals("Photos/nested.txt", file.getName());
-                assertEquals("nested contents", new String(zip.readAllBytes(), StandardCharsets.UTF_8));
-            }
+        ByteArrayOutputStream archive = new ByteArrayOutputStream();
+        fileService.writeArchive(download, archive);
+
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive.toByteArray()))) {
+            ZipEntry folder = zip.getNextEntry();
+            assertEquals("Photos/", folder.getName());
+            ZipEntry file = zip.getNextEntry();
+            assertEquals("Photos/nested.txt", file.getName());
+            assertEquals("nested contents", new String(zip.readAllBytes(), StandardCharsets.UTF_8));
         }
 
         try (var entries = Files.list(tempDir)) {
             assertTrue(entries.noneMatch(path -> path.getFileName().toString().endsWith(".zip")));
         }
+    }
+
+    @Test
+    void createDownloadRejectsFolderWithMissingStoredFileBeforeStreaming(@TempDir Path tempDir) throws Exception {
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getDownloadTree(42L, 12L)).thenReturn(List.of(
+                new DownloadEntry("Photos", null, null, true),
+                new DownloadEntry("Photos/missing.txt", "550e8400-e29b-41d4-a716-446655440009.txt", "text/plain", false)
+        ));
+
+        assertThrows(IOException.class, () -> fileService.createDownload("alice", 12L));
     }
 
     @Test

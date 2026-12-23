@@ -56,7 +56,13 @@ public class FileService {
         ALREADY_EXISTS
     }
 
-    public record Download(Path path, String fileName, String contentType, boolean temporary) implements AutoCloseable {
+    public sealed interface DownloadSource permits Download, FolderDownload {}
+
+    public record ArchiveEntry(String name, Path file) {}
+
+    public record FolderDownload(String fileName, List<ArchiveEntry> entries) implements DownloadSource {}
+
+    public record Download(Path path, String fileName, String contentType, boolean temporary) implements AutoCloseable, DownloadSource {
         @Override
         public void close() throws IOException {
             if (temporary)
@@ -116,7 +122,7 @@ public class FileService {
         return files;
     }
 
-    public Download createDownload(String username, long fileId) throws SQLException, IOException {
+    public DownloadSource createDownload(String username, long fileId) throws SQLException, IOException {
         Long userId = userRepo.getUserIdByUsername(username);
         if (userId == null)
             return null;
@@ -134,34 +140,29 @@ public class FileService {
 
         String rootName = validateArchivePath(root.relativePath());
         String archiveRootName = rootName.replace(':', '_');
-        Files.createDirectories(storageRoot);
-        Path zipPath = Files.createTempFile(storageRoot, ".download-", ".zip");
-        try {
-            try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(zipPath))) {
-                for (FileRepository.DownloadEntry entry : entries) {
-                    String relativePath = validateArchivePath(entry.relativePath());
-                    relativePath = archiveRootName + relativePath.substring(rootName.length());
-                    String entryName = entry.directory() ? relativePath + "/" : relativePath;
-                    zip.putNextEntry(new ZipEntry(entryName));
-                    if (!entry.directory()) {
-                        Path filePath = resolveStoredFile(storageRoot, entry.storageKey());
-                        try (InputStream input = Files.newInputStream(filePath)) {
-                            input.transferTo(zip);
-                        }
-                    }
-                    zip.closeEntry();
-                }
-            }
-            return new Download(zipPath, root.relativePath() + ".zip", "application/zip", true);
+        List<ArchiveEntry> archiveEntries = new ArrayList<>(entries.size());
+        for (FileRepository.DownloadEntry entry : entries) {
+            String relativePath = validateArchivePath(entry.relativePath());
+            relativePath = archiveRootName + relativePath.substring(rootName.length());
+            if (entry.directory())
+                archiveEntries.add(new ArchiveEntry(relativePath + "/", null));
+            else
+                archiveEntries.add(new ArchiveEntry(relativePath, resolveStoredFile(storageRoot, entry.storageKey())));
         }
-        catch (IOException | IllegalArgumentException e) {
-            try {
-                Files.deleteIfExists(zipPath);
+        return new FolderDownload(root.relativePath() + ".zip", List.copyOf(archiveEntries));
+    }
+
+    public void writeArchive(FolderDownload download, OutputStream out) throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (ArchiveEntry entry : download.entries()) {
+                zip.putNextEntry(new ZipEntry(entry.name()));
+                if (entry.file() != null) {
+                    try (InputStream input = Files.newInputStream(entry.file())) {
+                        input.transferTo(zip);
+                    }
+                }
+                zip.closeEntry();
             }
-            catch (IOException cleanupError) {
-                e.addSuppressed(cleanupError);
-            }
-            throw e;
         }
     }
 

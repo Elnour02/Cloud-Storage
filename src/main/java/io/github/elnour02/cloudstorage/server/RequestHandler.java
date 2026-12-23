@@ -310,7 +310,7 @@ public class RequestHandler {
                     return;
                 }
                 
-                FileService.Download download;
+                FileService.DownloadSource download;
                 try {
                     download = fileServ.createDownload(username, fileId);
                 }
@@ -324,9 +324,15 @@ public class RequestHandler {
                     responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
                     return;
                 }
-                
-                try (download) {
-                    responseServ.sendDownloadResponse(os, download.path(), download.fileName(), download.contentType());
+
+                if (download instanceof FileService.FolderDownload folder) {
+                    responseServ.sendStreamingDownloadResponse(os, folder.fileName(), "application/zip", out -> fileServ.writeArchive(folder, out));
+                    return;
+                }
+
+                FileService.Download file = (FileService.Download) download;
+                try (file) {
+                    responseServ.sendDownloadResponse(os, file.path(), file.fileName(), file.contentType());
                 }
                 catch (java.io.IOException e) {
                     System.err.println("Clean up file download error: " + e);
