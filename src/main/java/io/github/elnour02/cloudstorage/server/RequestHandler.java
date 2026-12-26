@@ -9,6 +9,7 @@ import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Map;
 
@@ -164,6 +165,21 @@ public class RequestHandler {
                 return line.substring(prefix.length()).trim();
         }
         return null;
+    }
+
+    private Instant parseUploadModifiedAt(String value) {
+        if (value == null || value.isBlank())
+            return null;
+        try {
+            long epochMillis = Long.parseLong(value.trim());
+            if (epochMillis <= 0)
+                return null;
+            Instant modifiedAt = Instant.ofEpochMilli(epochMillis);
+            return modifiedAt.isAfter(Instant.now()) ? null : modifiedAt;
+        }
+        catch (NumberFormatException | java.time.DateTimeException e) {
+            return null;
+        }
     }
 
 	void handleGet(OutputStream os, String path, ArrayList<String> request) {
@@ -545,7 +561,8 @@ public class RequestHandler {
                 String username = sessionServ.getUsername(getCookieValue(request));
                 
                 String mimeType = getHeaderValue(request, "Content-Type");
-                FileService.UploadResult result = fileServ.uploadFile(username, parentId, relativePath, is, contentLength, mimeType);
+                Instant modifiedAt = parseUploadModifiedAt(getHeaderValue(request, "X-Upload-Modified"));
+                FileService.UploadResult result = fileServ.uploadFile(username, parentId, relativePath, is, contentLength, mimeType, modifiedAt);
                 switch (result) {
                     case UPLOADED:
                         responseServ.sendTextResponse(os, "201 Created", "Uploaded", "text/plain");

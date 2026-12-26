@@ -7,10 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -181,13 +183,13 @@ class FileServiceTest {
     void uploadFileRejectsInvalidPathsAndSizesBeforeLookups(@TempDir Path tempDir) throws Exception {
         when(config.getMaxUploadFileSize()).thenReturn(10);
 
-        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, null, new ByteArrayInputStream(new byte[0]), 0, null));
-        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "", new ByteArrayInputStream(new byte[0]), 0, null));
-        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "file.txt", new ByteArrayInputStream(new byte[0]), -1, null));
-        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "file.txt", new ByteArrayInputStream(new byte[11]), 11, null));
-        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "../file.txt", new ByteArrayInputStream(new byte[0]), 0, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, null, new ByteArrayInputStream(new byte[0]), 0, null, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "", new ByteArrayInputStream(new byte[0]), 0, null, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "file.txt", new ByteArrayInputStream(new byte[0]), -1, null, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "file.txt", new ByteArrayInputStream(new byte[11]), 11, null, null));
+        assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "../file.txt", new ByteArrayInputStream(new byte[0]), 0, null, null));
         assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile(
-            "alice", 1L, "a/".repeat(101) + "file.txt", new ByteArrayInputStream(new byte[0]), 0, null));
+            "alice", 1L, "a/".repeat(101) + "file.txt", new ByteArrayInputStream(new byte[0]), 0, null, null));
 
         verifyNoInteractions(userRepository, fileRepository);
     }
@@ -195,20 +197,39 @@ class FileServiceTest {
     @Test
     void uploadFileWritesAndStoresFileAndReturnsUploaded(@TempDir Path tempDir) throws Exception {
         byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
+        Instant modifiedAt = Instant.parse("2023-11-14T22:13:20Z");
         when(config.getMaxUploadFileSize()).thenReturn(100);
         when(config.getStoragePath()).thenReturn(tempDir);
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
         when(fileRepository.uploadFile(
-            eq(42L), eq(7L), eq(List.of()), eq("hello.txt"), eq(5L),anyString(), anyString())).thenReturn(FileRepository.UploadResult.UPLOADED);
+            eq(42L), eq(7L), eq(List.of()), eq("hello.txt"), eq(5L),anyString(), anyString(), any())).thenReturn(FileRepository.UploadResult.UPLOADED);
 
-        FileService.UploadResult result = fileService.uploadFile("alice", null, "hello.txt", new ByteArrayInputStream(bytes), bytes.length, "text/plain");
+        FileService.UploadResult result = fileService.uploadFile("alice", null, "hello.txt", new ByteArrayInputStream(bytes), bytes.length, "text/plain", modifiedAt);
 
         assertEquals(FileService.UploadResult.UPLOADED, result);
         ArgumentCaptor<String> storageKey = ArgumentCaptor.forClass(String.class);
-        verify(fileRepository).uploadFile(eq(42L), eq(7L), eq(List.of()), eq("hello.txt"), eq(5L), eq("text/plain"), storageKey.capture());
+        verify(fileRepository).uploadFile(eq(42L), eq(7L), eq(List.of()), eq("hello.txt"), eq(5L), eq("text/plain"), storageKey.capture(), eq(modifiedAt));
         assertTrue(storageKey.getValue().matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.txt"));
         assertArrayEquals(bytes, Files.readAllBytes(tempDir.resolve(storageKey.getValue())));
+    }
+
+    @Test
+    void uploadFilePrefersExifCaptureTimeOverClientModifiedTime(@TempDir Path tempDir) throws Exception {
+        byte[] bytes = jpegWithExifDateOriginal("2023:06:15 14:30:00", "+02:00");
+        when(config.getMaxUploadFileSize()).thenReturn(1000);
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
+        when(fileRepository.uploadFile(anyLong(), anyLong(), anyList(), anyString(), anyLong(), anyString(), anyString(), any()))
+                .thenReturn(FileRepository.UploadResult.UPLOADED);
+
+        FileService.UploadResult result = fileService.uploadFile(
+                "alice", null, "photo.jpg", new ByteArrayInputStream(bytes), bytes.length, "image/jpeg", Instant.now());
+
+        assertEquals(FileService.UploadResult.UPLOADED, result);
+        verify(fileRepository).uploadFile(eq(42L), eq(7L), eq(List.of()), eq("photo.jpg"), eq((long) bytes.length),
+                eq("image/jpeg"), anyString(), eq(Instant.parse("2023-06-15T12:30:00Z")));
     }
 
     @Test
@@ -220,12 +241,12 @@ class FileServiceTest {
 
         assertThrows(EOFException.class, () -> fileService.uploadFile(
                 "alice", null, "short.txt",
-                new ByteArrayInputStream(new byte[] { 1, 2, 3 }), 5, "text/plain"
+                new ByteArrayInputStream(new byte[] { 1, 2, 3 }), 5, "text/plain", null
         ));
 
         verify(fileRepository, never()).uploadFile(
                 anyLong(), anyLong(), anyList(), anyString(),
-                anyLong(), anyString(), anyString()
+                anyLong(), anyString(), anyString(), any()
         );
         try (var entries = Files.list(tempDir)) {
             assertFalse(entries.findFirst().isPresent());
@@ -241,11 +262,11 @@ class FileServiceTest {
         when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
         when(fileRepository.uploadFile(
                 eq(42L), eq(7L), eq(List.of("folder")), eq("hello.txt"), eq(5L),
-                anyString(), anyString()
+                anyString(), anyString(), isNull()
         )).thenReturn(FileRepository.UploadResult.ALREADY_EXISTS);
 
         assertEquals(FileService.UploadResult.ALREADY_EXISTS, fileService.uploadFile(
-                "alice", null, "folder/hello.txt", new ByteArrayInputStream(bytes), bytes.length, "text/plain"));
+                "alice", null, "folder/hello.txt", new ByteArrayInputStream(bytes), bytes.length, "text/plain", null));
 
         try (var entries = Files.list(tempDir)) {
             assertFalse(entries.findFirst().isPresent());
@@ -518,4 +539,31 @@ class FileServiceTest {
         assertTrue(Files.exists(currentThumbnail));
         assertTrue(Files.exists(unrelatedFile));
     }
+
+    // Minimal JPEG: SOI, APP1 Exif segment (big-endian TIFF with IFD0 -> Exif SubIFD holding
+    // DateTimeOriginal and OffsetTimeOriginal), EOI
+    private static byte[] jpegWithExifDateOriginal(String dateTime, String offset) {
+        byte[] date = (dateTime + "\0").getBytes(StandardCharsets.US_ASCII);
+        byte[] zone = (offset + "\0").getBytes(StandardCharsets.US_ASCII);
+        int subIfdOffset = 8 + 2 + 12 + 4;
+        int dateOffset = subIfdOffset + 2 + 2 * 12 + 4;
+        int zoneOffset = dateOffset + date.length;
+
+        java.nio.ByteBuffer tiff = java.nio.ByteBuffer.allocate(zoneOffset + zone.length);
+        tiff.put(new byte[] { 'M', 'M', 0, 42 }).putInt(8);
+        tiff.putShort((short) 1).putShort((short) 0x8769).putShort((short) 4).putInt(1).putInt(subIfdOffset).putInt(0);
+        tiff.putShort((short) 2);
+        tiff.putShort((short) 0x9003).putShort((short) 2).putInt(date.length).putInt(dateOffset);
+        tiff.putShort((short) 0x9011).putShort((short) 2).putInt(zone.length).putInt(zoneOffset);
+        tiff.putInt(0).put(date).put(zone);
+
+        byte[] exifHeader = { 'E', 'x', 'i', 'f', 0, 0 };
+        int segmentLength = 2 + exifHeader.length + tiff.capacity();
+        java.nio.ByteBuffer jpeg = java.nio.ByteBuffer.allocate(2 + 2 + segmentLength + 2);
+        jpeg.put((byte) 0xFF).put((byte) 0xD8);
+        jpeg.put((byte) 0xFF).put((byte) 0xE1).putShort((short) segmentLength).put(exifHeader).put(tiff.array());
+        jpeg.put((byte) 0xFF).put((byte) 0xD9);
+        return jpeg.array();
+    }
+
 }

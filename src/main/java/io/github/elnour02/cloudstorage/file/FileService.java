@@ -14,6 +14,8 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Date;
+import java.util.TimeZone;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,6 +32,11 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.apache.tika.Tika;
+import com.drew.imaging.ImageMetadataReader;
+import com.drew.metadata.Metadata;
+import com.drew.metadata.exif.ExifSubIFDDirectory;
+import com.drew.metadata.mov.QuickTimeDirectory;
+import com.drew.metadata.mp4.Mp4Directory;
 import oshi.SystemInfo;
 
 import io.github.elnour02.cloudstorage.config.Config;
@@ -553,8 +560,10 @@ public class FileService {
             String relativePath,
             InputStream content,
             int contentLength,
-            String mimeType
+            String mimeType,
+            Instant clientModifiedAt
     ) throws SQLException, IOException {
+        Instant modifiedAt = clientModifiedAt;
         if (relativePath == null || relativePath.isEmpty() || contentLength < 0 || contentLength > config.getMaxUploadFileSize())
             return UploadResult.INVALID_PATH;
 
@@ -593,6 +602,9 @@ public class FileService {
                 copyExact(content, output, contentLength);
             }
             storedMimeType = detectMimeType(temporaryFile, fileName, mimeType);
+            Instant captureTime = readCaptureTime(temporaryFile, storedMimeType);
+            if (captureTime != null)
+                modifiedAt = captureTime;
 
             storedFile = config.getStoragePath().resolve(storageKey);
             try {
@@ -610,7 +622,8 @@ public class FileService {
                     fileName,
                     contentLength,
                     storedMimeType,
-                    storageKey
+                    storageKey,
+                    modifiedAt
             );
             if (repositoryResult != FileRepository.UploadResult.UPLOADED) {
                 Files.deleteIfExists(storedFile);
@@ -647,6 +660,43 @@ public class FileService {
         }
 
         return normalizeMimeType("application/octet-stream".equals(detectedMimeType) ? declaredMimeType : detectedMimeType);
+    }
+
+    // Photos exported by apps such as macOS Photos carry the export time as their file timestamp,
+    // so prefer the capture time embedded in image/video metadata when one is present
+    private Instant readCaptureTime(Path filePath, String mimeType) {
+        if (mimeType == null || !(mimeType.startsWith("image/") || mimeType.startsWith("video/")))
+            return null;
+
+        Metadata metadata;
+        try {
+            metadata = ImageMetadataReader.readMetadata(filePath.toFile());
+        }
+        catch (Exception e) {
+            return null;
+        }
+
+        TimeZone defaultTimeZone = TimeZone.getDefault();
+        List<Date> candidates = new ArrayList<>();
+        for (ExifSubIFDDirectory directory : metadata.getDirectoriesOfType(ExifSubIFDDirectory.class)) {
+            candidates.add(directory.getDateOriginal(defaultTimeZone));
+            candidates.add(directory.getDateDigitized(defaultTimeZone));
+        }
+        for (QuickTimeDirectory directory : metadata.getDirectoriesOfType(QuickTimeDirectory.class))
+            candidates.add(directory.getDate(QuickTimeDirectory.TAG_CREATION_TIME));
+        for (Mp4Directory directory : metadata.getDirectoriesOfType(Mp4Directory.class))
+            candidates.add(directory.getDate(Mp4Directory.TAG_CREATION_TIME));
+
+        Instant now = Instant.now();
+        for (Date candidate : candidates) {
+            if (candidate == null)
+                continue;
+            Instant captureTime = candidate.toInstant();
+            // Unset video creation times decode to 1904 and unset EXIF dates are rejected by the parser
+            if (captureTime.isAfter(Instant.EPOCH) && !captureTime.isAfter(now))
+                return captureTime;
+        }
+        return null;
     }
 
     private void copyExact(InputStream input, OutputStream output, int contentLength) throws IOException {

@@ -20,6 +20,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -495,7 +496,7 @@ class RequestHandlerTest {
         handler.handlePost(new ByteArrayInputStream(new byte[11]), output, "/api/files/upload", 11, request);
 
         verify(response).sendTextResponse(output, "413 Content Too Large", "File exceeds the configured upload size limit", "text/plain");
-        verify(files, never()).uploadFile(anyString(), nullable(Long.class), any(), any(), anyInt(), nullable(String.class));
+        verify(files, never()).uploadFile(anyString(), nullable(Long.class), any(), any(), anyInt(), nullable(String.class), nullable(Instant.class));
     }
 
     @Test
@@ -510,7 +511,7 @@ class RequestHandlerTest {
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);
 
         verify(response).sendTextResponse(output, "400 Bad Request", "Invalid upload path", "text/plain");
-        verify(files, never()).uploadFile(anyString(), nullable(Long.class), any(), any(), anyInt(), nullable(String.class));
+        verify(files, never()).uploadFile(anyString(), nullable(Long.class), any(), any(), anyInt(), nullable(String.class), nullable(Instant.class));
     }
 
     @Test
@@ -521,7 +522,7 @@ class RequestHandlerTest {
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
         when(config.getMaxUploadFileSize()).thenReturn(100);
-        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null))).thenThrow(new SQLException("database unavailable"));
+        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null), eq(null))).thenThrow(new SQLException("database unavailable"));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);
@@ -545,6 +546,28 @@ class RequestHandlerTest {
     }
 
     @Test
+    void uploadPassesClientModifiedTimeAndIgnoresInvalidOrFutureValues() throws Exception {
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        when(config.getMaxUploadFileSize()).thenReturn(100);
+        when(files.uploadFile(anyString(), nullable(Long.class), any(), any(), anyInt(), nullable(String.class), nullable(Instant.class)))
+                .thenReturn(FileService.UploadResult.UPLOADED);
+
+        String[] headerValues = { "1700000000000", "not-a-number", "-5", String.valueOf(Instant.now().plusSeconds(3600).toEpochMilli()) };
+        Instant[] expected = { Instant.ofEpochMilli(1700000000000L), null, null, null };
+        for (int i = 0; i < headerValues.length; i++) {
+            ArrayList<String> request = new ArrayList<>();
+            request.add("Cookie: SESSION_ID=abc");
+            request.add("X-Upload-Path: file" + i + ".txt");
+            request.add("X-Upload-Modified: " + headerValues[i]);
+
+            handler.handlePost(new ByteArrayInputStream(new byte[1]), new ByteArrayOutputStream(), "/api/files/upload", 1, request);
+
+            verify(files).uploadFile(eq("alice"), eq(null), eq("file" + i + ".txt"), any(), eq(1), eq(null), eq(expected[i]));
+        }
+    }
+
+    @Test
     void uploadMapsStorageError() throws Exception {
         ArrayList<String> request = new ArrayList<>();
         request.add("Cookie: SESSION_ID=abc");
@@ -552,7 +575,7 @@ class RequestHandlerTest {
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
         when(config.getMaxUploadFileSize()).thenReturn(100);
-        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null))).thenThrow(new IOException("disk unavailable"));
+        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null), eq(null))).thenThrow(new IOException("disk unavailable"));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);
@@ -568,7 +591,7 @@ class RequestHandlerTest {
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
         when(config.getMaxUploadFileSize()).thenReturn(100);
-        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null))).thenThrow(new EOFException("missing bytes"));
+        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null), eq(null))).thenThrow(new EOFException("missing bytes"));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);

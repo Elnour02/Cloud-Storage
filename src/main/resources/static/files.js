@@ -330,6 +330,8 @@ function uploadFile(file, relativePath, destinationFolderId) {
         const endpoint = destinationFolderId ? `/api/files/${encodeURIComponent(destinationFolderId)}/upload` : "/api/files/upload";
         request.open("POST", endpoint);
         request.setRequestHeader("X-Upload-Path", encodeURIComponent(relativePath));
+        if (Number.isFinite(file.lastModified) && file.lastModified > 0)
+            request.setRequestHeader("X-Upload-Modified", String(Math.trunc(file.lastModified)));
         request.addEventListener("load", () => {
             if (request.status >= 200 && request.status < 300)
                 resolve();

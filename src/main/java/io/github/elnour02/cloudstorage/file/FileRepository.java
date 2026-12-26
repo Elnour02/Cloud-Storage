@@ -4,7 +4,10 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -195,7 +198,8 @@ public class FileRepository {
             String fileName,
             long size,
             String mimeType,
-            String storageKey
+            String storageKey,
+            Instant modifiedAt
     ) throws SQLException {
         try (Connection connection = database.getConnection()) {
             connection.setAutoCommit(false);
@@ -253,8 +257,8 @@ public class FileRepository {
                 }
 
                 String insertFileSql = """
-                        INSERT INTO files (name, parent_id, owner_id, storage_key, size, mime_type, is_directory)
-                        VALUES (?, ?, ?, ?, ?, ?, FALSE)
+                        INSERT INTO files (name, parent_id, owner_id, storage_key, size, mime_type, is_directory, modified_at)
+                        VALUES (?, ?, ?, ?, ?, ?, FALSE, COALESCE(?::timestamptz, CURRENT_TIMESTAMP))
                         """;
                 try (PreparedStatement statement = connection.prepareStatement(insertFileSql)) {
                     statement.setString(1, fileName);
@@ -263,6 +267,7 @@ public class FileRepository {
                     statement.setString(4, storageKey);
                     statement.setLong(5, size);
                     statement.setString(6, mimeType);
+                    statement.setObject(7, modifiedAt == null ? null : modifiedAt.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
                     statement.executeUpdate();
                 }
 
