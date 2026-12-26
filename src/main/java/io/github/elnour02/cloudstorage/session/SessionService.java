@@ -42,6 +42,7 @@ public class SessionService {
         if (userId == null)
             return null;
 
+        // 256 random bits, URL-safe Base64 encoded so the value can go straight into a cookie
         byte[] bytes = new byte[32];
         secureRand.nextBytes(bytes);
         String sessionId = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -59,6 +60,7 @@ public class SessionService {
         return sessionRepo.deleteExpiredSessions();
     }
 
+    // Ends every session of the user (all devices), not only the one making the request
     public int logout(String sessionId) throws SQLException {
         if (sessionId == null)
             return 0;
@@ -74,6 +76,8 @@ public class SessionService {
         return sessionRepo.deleteSessionsByUserId(userId);
     }
 
+    // Session IDs are already high-entropy random values, so a fast unsalted SHA-256 is enough here;
+    // storing only the hash means leaked database rows cannot be used as session cookies
     private String hashSessionId(String sessionId) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(sessionId.getBytes(StandardCharsets.UTF_8));

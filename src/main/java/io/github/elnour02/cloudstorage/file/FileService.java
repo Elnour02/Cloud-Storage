@@ -87,14 +87,17 @@ public class FileService {
         }
     }
 
+    // Names this service gives stored files (UUID plus optional extension); cleanup never deletes anything else
     private static final Pattern STORED_UPLOAD_FILE_NAME =
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:\\.[A-Za-z0-9]{1,32})?");
+    // Thumbnails are cached as .thumbnails/<fileId>.jpg
     private static final Pattern CACHED_THUMBNAIL_FILE_NAME = Pattern.compile("[1-9]\\d*\\.jpg");
 
     private final FileRepository fileRepo;
     private final UserRepository userRepo;
     private final Config config;
     private final Tika tika;
+    // Thumbnail generations in progress, so concurrent requests for one file share a single ffmpeg run
     private final ConcurrentHashMap<Path, CompletableFuture<Path>> thumbnailRequests;
     private final Semaphore thumbnailPermits;
 
@@ -105,6 +108,7 @@ public class FileService {
         this.tika = new Tika();
         thumbnailRequests = new ConcurrentHashMap<>();
         int cpuCores = Math.min(new SystemInfo().getHardware().getProcessor().getPhysicalProcessorCount(), Runtime.getRuntime().availableProcessors());
+        // ffmpeg is CPU-heavy, so at most half the cores generate thumbnails at once
         int maxConcurrentThumbnails = Math.max(1, cpuCores / 2);
         thumbnailPermits = new Semaphore(maxConcurrentThumbnails, true);
 
@@ -154,7 +158,10 @@ public class FileService {
         }
 
         String rootName = validateArchivePath(root.relativePath());
+        // ':' is not allowed in Windows file names, so it is replaced in the archive's top-level folder
         String archiveRootName = rootName.replace(':', '_');
+        // Resolve every stored file before streaming starts: once the response headers are sent,
+        // a missing file can no longer be reported as an error response
         List<ArchiveEntry> archiveEntries = new ArrayList<>(entries.size());
         for (FileRepository.DownloadEntry entry : entries) {
             String relativePath = validateArchivePath(entry.relativePath());
@@ -167,6 +174,7 @@ public class FileService {
         return new FolderDownload(root.relativePath() + ".zip", List.copyOf(archiveEntries));
     }
 
+    // Streams the zip straight into the response, without building it in memory or a temporary file
     public void writeArchive(FolderDownload download, OutputStream out) throws IOException {
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
             for (ArchiveEntry entry : download.entries()) {
@@ -220,6 +228,7 @@ public class FileService {
         return createCachedThumbnail(sourcePath, fileId);
     }
 
+    // Used for images as well as videos. Package-private so tests can replace the ffmpeg call
     void generateVideoThumbnail(Path videoPath, Path thumbnailPath) throws IOException {
         try {
             thumbnailPermits.acquire();
@@ -243,9 +252,11 @@ public class FileService {
                 "-nostdin",
                 "-hide_banner",
                 "-loglevel", "error",
+                // Read local files only, so a crafted media file (e.g. a playlist) cannot make ffmpeg fetch URLs
                 "-protocol_whitelist", "file",
                 "-i", videoPath.toString(),
                 "-frames:v", "1",
+                // Fill a 192x192 square and crop the overflow, keeping the center of the frame
                 "-vf", "scale=192:192:force_original_aspect_ratio=increase,crop=192:192",
                 "-threads", "1",
                 "-q:v", "3",
@@ -281,6 +292,8 @@ public class FileService {
         if (isCachedThumbnail(thumbnailPath))
             return new Thumbnail(thumbnailPath, false);
 
+        // The first request for a thumbnail registers a future and generates it; concurrent requests
+        // for the same file wait on that future instead of starting their own ffmpeg run
         CompletableFuture<Path> pendingRequest = new CompletableFuture<>();
         CompletableFuture<Path> activeRequest = thumbnailRequests.putIfAbsent(thumbnailPath, pendingRequest);
         if (activeRequest != null) {
@@ -290,12 +303,14 @@ public class FileService {
         }
 
         try {
+            // Another request may have finished generating it between the first check and registering ours
             if (isCachedThumbnail(thumbnailPath)) {
                 pendingRequest.complete(thumbnailPath);
                 return new Thumbnail(thumbnailPath, false);
             }
 
             Files.createDirectories(thumbnailDirectory);
+            // Generate into a temporary file and move it into place, so readers never see a partial JPEG
             Path temporaryThumbnail = Files.createTempFile(thumbnailDirectory, ".thumbnail-", ".jpg");
             try {
                 generateVideoThumbnail(sourcePath, temporaryThumbnail);
@@ -340,6 +355,7 @@ public class FileService {
         return true;
     }
 
+    // The modification time records the last use, which deleteExpiredThumbnails relies on
     private void touchCachedThumbnail(Path thumbnailPath) throws IOException {
         Files.setLastModifiedTime(thumbnailPath, FileTime.from(Instant.now()));
     }
@@ -361,6 +377,8 @@ public class FileService {
         }
     }
 
+    // Defense in depth against a bad storage key: it must be a single file name, and its real path
+    // (after resolving symlinks) must stay inside the storage directory
     private Path resolveStoredFile(Path storageRoot, String storageKey) throws IOException {
         if (storageKey == null || storageKey.isEmpty())
             throw new IOException("The stored file has no storage key");
@@ -387,6 +405,7 @@ public class FileService {
         return realFile;
     }
 
+    // Rejects path segments that could escape the target folder when the zip is extracted (zip slip)
     private String validateArchivePath(String relativePath) throws IOException {
         if (relativePath == null)
             throw new IOException("The folder contains an invalid file name");
@@ -398,10 +417,12 @@ public class FileService {
         return String.join("/", segments);
     }
 
+    // MIME types end up in response headers, so anything that is not a plain type/subtype token is replaced
     private String getSafeMimeType(String mimeType) {
         return mimeType != null && mimeType.matches("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+") ? mimeType : "application/octet-stream";
     }
 
+    // Serve all text/* as text/plain, so uploaded HTML or JavaScript is shown as text and never rendered
     private String normalizeMimeType(String mimeType) {
         String safeMimeType = getSafeMimeType(mimeType);
         return safeMimeType.startsWith("text/") ? "text/plain" : safeMimeType;
@@ -454,6 +475,7 @@ public class FileService {
             Boolean isDirectory = fileRepo.getItemIsDirectory(userId, fileId);
             if (isDirectory == null)
                 return RenameResult.FILE_NOT_FOUND;
+            // The client sends a file's new name without its extension; a dot would let a rename change the type
             if (!isDirectory && name.contains("."))
                 return RenameResult.INVALID_NAME;
             if (!isDirectory) {
@@ -472,12 +494,16 @@ public class FileService {
         catch (SQLException e) {
             if ("23505".equals(e.getSQLState()))
                 return RenameResult.ALREADY_EXISTS;
+            // 22001 = string_data_right_truncation: the name plus extension is longer than the column allows
             if ("22001".equals(e.getSQLState()))
                 return RenameResult.INVALID_NAME;
             throw e;
         }
     }
 
+    // Removes leftovers of failed or interrupted uploads: temporary upload files, and stored files without
+    // a database row (a file is moved into place before its row is inserted). Only files older than
+    // olderThan are touched, so uploads in progress are never affected
     public int deleteStaleUploadArtifacts(Instant olderThan) throws SQLException, IOException {
         Path storagePath = config.getStoragePath();
         if (Files.notExists(storagePath))
@@ -517,6 +543,7 @@ public class FileService {
         return deletedFiles;
     }
 
+    // Thumbnails are touched on every use, so this removes only ones not served since olderThan
     public int deleteExpiredThumbnails(Instant olderThan) throws IOException {
         Path storagePath = config.getStoragePath();
         Path thumbnailDirectory = storagePath.resolve(".thumbnails");
@@ -597,6 +624,9 @@ public class FileService {
 
         try {
             Files.createDirectories(config.getStoragePath());
+            // Write the body to a temporary file, then move it to its final name before the database insert.
+            // If the insert fails the stored file is deleted again; if the server dies in between, the daily
+            // stale upload cleanup removes it
             temporaryFile = Files.createTempFile(config.getStoragePath(), ".upload-", ".tmp");
             try (OutputStream output = Files.newOutputStream(temporaryFile)) {
                 copyExact(content, output, contentLength);
@@ -653,6 +683,7 @@ public class FileService {
         }
     }
 
+    // Trust the detected content type over the browser's; use the declared type only when detection finds nothing specific
     private String detectMimeType(Path filePath, String fileName, String declaredMimeType) throws IOException {
         String detectedMimeType;
         try (InputStream input = Files.newInputStream(filePath)) {
@@ -713,6 +744,7 @@ public class FileService {
         }
     }
 
+    // Stored files keep the original extension only if it is short and alphanumeric, so storage keys stay safe file names
     private String getStorageExtension(String fileName) {
         String extension = getFileExtension(fileName);
         if (extension.isEmpty())

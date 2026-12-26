@@ -2,6 +2,7 @@ package io.github.elnour02.cloudstorage.session;
 
 import java.time.OffsetDateTime;
 
+// sessionIdHash is the SHA-256 of the cookie value; the raw session ID is never stored
 public class Session {
 
     private final String sessionIdHash;

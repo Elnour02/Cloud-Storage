@@ -3,6 +3,8 @@ package io.github.elnour02.cloudstorage.config;
 import java.nio.file.Path;
 import java.util.Map;
 
+// Every setting comes from an environment variable (see .env.example). Values are read on each call,
+// and a missing variable throws so misconfiguration fails loudly instead of using a silent default
 public class Config {
 
     private final Map<String, String> env = System.getenv();

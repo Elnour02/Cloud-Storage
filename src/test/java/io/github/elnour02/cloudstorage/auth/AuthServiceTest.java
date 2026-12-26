@@ -172,6 +172,7 @@ class AuthServiceTest {
         assertEquals(databaseError, thrown);
     }
 
+    // Produces a real stored hash by registering through a separate AuthService
     private String validHash(String password) throws SQLException {
         AuthService hasher = new AuthService(userRepository);
         ArgumentCaptor<String> hashCaptor = ArgumentCaptor.forClass(String.class);

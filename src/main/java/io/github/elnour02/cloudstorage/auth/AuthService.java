@@ -23,6 +23,7 @@ public class AuthService {
         USERNAME_ALREADY_EXISTS
     }
 
+    // 64 MiB per hash, the OWASP-recommended Argon2id memory cost
     private static final long ARGON2_MEMORY_BYTES = 65536L * 1024;
 
     private final UserRepository userRepo;
@@ -31,6 +32,8 @@ public class AuthService {
     public AuthService(UserRepository userRepository) {
         this.userRepo = userRepository;
 
+        // Every hash occupies a core and 64 MiB, so cap concurrent hashes at half the cores and a quarter
+        // of the heap; a burst of logins then queues instead of exhausting CPU or memory
         int cpuCores = Math.min(new SystemInfo().getHardware().getProcessor().getPhysicalProcessorCount(), Runtime.getRuntime().availableProcessors());
         int byProcessors = Math.max(1, cpuCores / 2);
         int byMemory = (int) Math.max(1, Runtime.getRuntime().maxMemory() / 4 / ARGON2_MEMORY_BYTES);
@@ -61,6 +64,7 @@ public class AuthService {
             return AuthResult.SUCCESS;
         }
         catch (SQLException e) {
+            // 23505 = unique_violation: the username is already taken
             if ("23505".equals(e.getSQLState()))
                 return AuthResult.USERNAME_ALREADY_EXISTS;
             throw e;
@@ -88,9 +92,11 @@ public class AuthService {
             generateArgon2Hash(password, salt, hash);
 
             Base64.Encoder encoder = Base64.getEncoder().withoutPadding();
+            // Stored as algorithm$version$parameters$salt$hash, modelled on the PHC string format
             return "argon2id$v=19$m=65536,t=3,p=1$" + encoder.encodeToString(salt) + "$" + encoder.encodeToString(hash);
         }
         finally {
+            // Wipe secret material from memory as soon as it is no longer needed
             java.util.Arrays.fill(hash, (byte) 0);
             java.util.Arrays.fill(salt, (byte) 0);
         }
@@ -101,6 +107,7 @@ public class AuthService {
             return false;
 
         String[] hashParts = encodedHash.split("\\$", -1);
+        // Only the exact current parameters are accepted, so a stored hash can never request a different cost
         if (hashParts.length != 5 || !"argon2id".equals(hashParts[0]) || !"v=19".equals(hashParts[1]) || !"m=65536,t=3,p=1".equals(hashParts[2]))
             return false;
 
@@ -123,6 +130,7 @@ public class AuthService {
         byte[] actualHash = new byte[expectedHash.length];
         try {
             generateArgon2Hash(password, salt, actualHash);
+            // Constant-time comparison, so response timing does not reveal how much of the hash matched
             return MessageDigest.isEqual(expectedHash, actualHash);
         }
         finally {

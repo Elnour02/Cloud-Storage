@@ -46,6 +46,7 @@ public class Main {
 
         Server server = new Server(config, requestHandler);
 
+        // Daily housekeeping: each task runs once at startup and then every 24 hours
         ScheduledExecutorService cleanupExecutor = Executors.newScheduledThreadPool(3);
 
         cleanupExecutor.scheduleWithFixedDelay(() -> {
@@ -60,6 +61,7 @@ public class Main {
 
         cleanupExecutor.scheduleWithFixedDelay(() -> {
             try {
+                // The one-day grace period keeps uploads that are still in progress safe
                 int deletedFiles = fileService.deleteStaleUploadArtifacts(Instant.now().minus(1, ChronoUnit.DAYS));
                 System.out.println("Stale upload artifact cleanup complete; deleted " + deletedFiles + " file(s)");
             }
@@ -70,6 +72,7 @@ public class Main {
         
         cleanupExecutor.scheduleWithFixedDelay(() -> {
             try {
+                // Thumbnails are touched whenever they are served, so this removes only ones not viewed for a day
                 int deletedFiles = fileService.deleteExpiredThumbnails(Instant.now().minus(1, ChronoUnit.DAYS));
                 System.out.println("Expired thumbnail cleanup complete; deleted " + deletedFiles + " file(s)");
             }

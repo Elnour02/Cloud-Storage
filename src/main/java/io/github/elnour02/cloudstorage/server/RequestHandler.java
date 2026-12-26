@@ -42,6 +42,8 @@ public class RequestHandler {
         try (Socket s = socket;
             InputStream is = s.getInputStream();
             OutputStream os = s.getOutputStream()) {
+            // Minimal HTTP/1.1 parsing: one request per connection (every response sends Connection: close).
+            // Header lines are read up to the blank line, leaving the stream positioned at the start of the body
             ArrayList<String> request = new ArrayList<>();
             
             String line;
@@ -91,6 +93,8 @@ public class RequestHandler {
         }
     }
 
+    // Reads byte by byte because a buffered reader would consume part of the request body.
+    // CR is dropped, so both CRLF and bare LF line endings work
     private String readHttpLine(InputStream is) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();
 
@@ -167,6 +171,8 @@ public class RequestHandler {
         return null;
     }
 
+    // Client-sent modification time in epoch milliseconds. Returns null (use server time) when the
+    // header is missing, invalid or in the future
     private Instant parseUploadModifiedAt(String value) {
         if (value == null || value.isBlank())
             return null;
@@ -193,6 +199,7 @@ public class RequestHandler {
             return;
         }
 
+        // Order matters: sign-in redirects are checked before any page is served
         if (path.equals("/") && validSession) {
             responseServ.sendRedirect(os, "/files");
         }
@@ -375,6 +382,8 @@ public class RequestHandler {
             }
         }
 
+        // Static files come from an explicit allowlist rather than mapping the path to the classpath,
+        // so path traversal is impossible
         else if (path.equals("/static/login.css"))
             responseServ.sendFile(os, "static/login.css", "text/css");
 
@@ -440,6 +449,7 @@ public class RequestHandler {
                 return;
             }
 
+            // Same attributes as when the cookie was set, so the browser replaces and expires it
             String logoutCookie = "SESSION_ID=; Path=/; HttpOnly";
             if (config.getHttpsEnabled())
                 logoutCookie += "; Secure";
@@ -449,6 +459,7 @@ public class RequestHandler {
         }
 
         JsonObject jsonObject = null;
+        // Uploads stream their body to disk; every other POST carries a JSON body that is read here in full
         if (!path.equals("/api/files/upload") && !path.endsWith("/upload")) {
             byte[] payloadBytes = is.readNBytes(contentLength);
             if (payloadBytes.length != contentLength) {
@@ -674,6 +685,7 @@ public class RequestHandler {
                     if (config.getHttpsEnabled())
                         cookie += "; Secure";
                     cookie += "; SameSite=Lax";
+                    // Without Max-Age it is a browser-session cookie that is cleared when the browser closes
                     if (rememberMe)
                         cookie += "; Max-Age=" + config.getPersistentCookieMaxAge();
 
@@ -686,6 +698,7 @@ public class RequestHandler {
                     );
                     break;
 
+                // A login gives the same answer for malformed and wrong credentials
                 case INVALID_INPUT:
                     responseServ.sendTextResponse(
                             os,

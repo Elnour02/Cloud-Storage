@@ -375,6 +375,7 @@ class FileServiceTest {
         Path videoPath = Files.writeString(tempDir.resolve(key), "video");
         byte[] thumbnailBytes = { 1, 2, 3 };
         AtomicInteger generationCount = new AtomicInteger();
+        // Replace the ffmpeg call: the test needs no ffmpeg install and can count how often generation runs
         FileService service = new FileService(fileRepository, userRepository, config) {
             @Override
             void generateVideoThumbnail(Path source, Path destination) throws IOException {

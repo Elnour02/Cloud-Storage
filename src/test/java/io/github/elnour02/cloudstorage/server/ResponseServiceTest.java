@@ -158,6 +158,7 @@ class ResponseServiceTest {
         assertEquals("Not Found", new String(response.body(), StandardCharsets.UTF_8));
     }
 
+    // Splits a raw HTTP response into its header block and body bytes
     private static Response parse(ByteArrayOutputStream output) {
         byte[] bytes = output.toByteArray();
         byte[] separator = "\r\n\r\n".getBytes(StandardCharsets.US_ASCII);

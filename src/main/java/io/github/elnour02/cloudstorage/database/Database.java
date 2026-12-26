@@ -22,6 +22,8 @@ public class Database implements AutoCloseable {
         poolConfig.setPassword(config.getDatabasePassword());
 
         CentralProcessor processor = new SystemInfo().getHardware().getProcessor();
+        // Two connections per physical core, the usual PostgreSQL pool sizing guideline. This pool is
+        // separate from MAX_CONNECTIONS, which limits client sockets
         int maxConnections = processor.getPhysicalProcessorCount() * 2;
         int minIdle = Math.max(2, (int) Math.ceil(maxConnections * 0.25));
 

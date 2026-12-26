@@ -32,6 +32,8 @@ public class FileRepository {
     }
 
     public List<File> getFolderContents(long userId, long folderId) throws SQLException {
+        // LEFT JOIN so an existing but empty folder still yields one row (with null child columns);
+        // no rows at all means the folder does not exist or belongs to another user
         String sql = """
                 SELECT child.id AS child_id,
                        child.name,
@@ -78,6 +80,7 @@ public class FileRepository {
     }
 
     public List<DownloadEntry> getDownloadTree(long userId, long fileId) throws SQLException {
+        // First entry is the requested item itself; for a folder the rest is its whole subtree (see schema.sql)
         String sql = "SELECT relative_path, storage_key, mime_type, is_directory FROM get_download_tree(?, ?)";
 
         try (Connection connection = database.getConnection();
@@ -100,6 +103,7 @@ public class FileRepository {
         }
     }
 
+    // Used by the stale upload cleanup to tell orphaned files on disk apart from ones still in use
     public Set<String> getStoredFileKeys() throws SQLException {
         String sql = "SELECT storage_key FROM files WHERE storage_key IS NOT NULL AND is_directory = FALSE";
         Set<String> storageKeys = new HashSet<>();
@@ -115,6 +119,7 @@ public class FileRepository {
     }
 
     public boolean createFolder(long userId, long folderId, String name) throws SQLException {
+        // INSERT ... SELECT inserts nothing unless the parent folder exists and belongs to the user
         String sql = """
                 INSERT INTO files (name, parent_id, owner_id, is_directory)
                 SELECT ?, id, ?, TRUE
@@ -134,6 +139,8 @@ public class FileRepository {
     }
 
     public boolean renameItem(long userId, long fileId, String name) throws SQLException {
+        // Files keep their extension: the new name replaces only the part before the last dot. Names with no
+        // dot, or only a leading/trailing one (e.g. .env), are replaced whole. The root folder cannot be renamed
         String sql = """
                 UPDATE files
                 SET name = CASE
@@ -202,6 +209,8 @@ public class FileRepository {
             Instant modifiedAt
     ) throws SQLException {
         try (Connection connection = database.getConnection()) {
+            // One transaction: create any missing folders from the upload path, insert the file, then add its
+            // size to the user's usage and every ancestor folder, so a failure leaves nothing half-applied
             connection.setAutoCommit(false);
 
             try {
@@ -267,6 +276,7 @@ public class FileRepository {
                     statement.setString(4, storageKey);
                     statement.setLong(5, size);
                     statement.setString(6, mimeType);
+                    // null falls back to the database's current time
                     statement.setObject(7, modifiedAt == null ? null : modifiedAt.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
                     statement.executeUpdate();
                 }
@@ -294,6 +304,7 @@ public class FileRepository {
                 catch (SQLException rollbackError) {
                     e.addSuppressed(rollbackError);
                 }
+                // A concurrent request created the same name between the existence check and the insert
                 if ("23505".equals(e.getSQLState()))
                     return UploadResult.ALREADY_EXISTS;
                 throw e;

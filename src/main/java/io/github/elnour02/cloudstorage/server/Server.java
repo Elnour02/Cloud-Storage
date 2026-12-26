@@ -25,6 +25,8 @@ public class Server {
         int maxConnections = config.getMaxConnections();
         Semaphore connectionPermits = new Semaphore(maxConnections);
 
+        // One virtual thread per connection keeps blocking socket I/O cheap; the semaphore above caps
+        // how many connections are handled at once
         ExecutorService requestExecutor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("request-", 0).factory());
 
         System.out.println("Available logical processors: " + Runtime.getRuntime().availableProcessors());
@@ -52,6 +54,7 @@ public class Server {
                     });
                 }
                 else {
+                    // Over the limit: close the connection right away rather than queueing it, so overload cannot pile up
                     System.out.println("Request rejected: server is overloaded");
 
                     try {
@@ -64,6 +67,7 @@ public class Server {
             }
         }
         catch (IOException e) {
+            // shutdown() closes the socket to unblock accept(), which then throws; only log real errors
             if (running)
                 System.err.println("Server error: " + e);
         }
@@ -77,6 +81,7 @@ public class Server {
         }
     }
 
+    // Called from the JVM shutdown hook; closing the socket makes the blocking accept() in start() return
     public void shutdown() {
         running = false;
 

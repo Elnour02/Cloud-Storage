@@ -15,6 +15,9 @@ public class ResponseService {
         void writeTo(OutputStream out) throws IOException;
     }
 
+    // HTTP/1.1 chunked transfer encoding, for bodies whose length is not known up front (folder zips).
+    // close() only flushes, so a writer closing its stream does not close the socket; finish() sends
+    // the terminating zero-length chunk
     private static final class ChunkedOutputStream extends OutputStream {
         private static final byte[] CRLF = { '\r', '\n' };
 
@@ -161,6 +164,8 @@ public class ResponseService {
 
             ChunkedOutputStream chunked = new ChunkedOutputStream(os);
             writer.writeTo(new BufferedOutputStream(chunked, 64 * 1024));
+            // Reached only if the writer succeeded: without the terminating chunk the client sees an
+            // incomplete download instead of a truncated file that looks complete
             chunked.finish();
         }
         catch (IOException e) {
@@ -168,6 +173,7 @@ public class ResponseService {
         }
     }
 
+    // The sandbox CSP and nosniff stop a previewed user file (e.g. SVG or HTML) from running scripts in the app's origin
     public void sendInlineResponse(OutputStream os, Path filePath, String fileName, String contentType) {
         try (InputStream input = Files.newInputStream(filePath)) {
             long contentLength = Files.size(filePath);
@@ -225,6 +231,7 @@ public class ResponseService {
         }
     }
 
+    // RFC 5987 encoding for filename*=: percent-encode every UTF-8 byte outside the allowed attr-char set
     private String encodeHeaderFilename(String fileName) {
         StringBuilder encoded = new StringBuilder();
         for (byte value : fileName.getBytes(StandardCharsets.UTF_8)) {
