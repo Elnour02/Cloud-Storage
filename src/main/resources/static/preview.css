@@ -10,7 +10,7 @@ body {
     flex-direction: column;
     overflow: hidden;
     color: #fff;
-    background-color: #1a1a1a;
+    background-color: #000;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
 
@@ -78,7 +78,7 @@ body {
     align-items: center;
     justify-content: center;
     padding: 24px 72px;
-    background-color: #1a1a1a;
+    background-color: #000;
 }
 
 .preview-frame {
@@ -97,7 +97,7 @@ body {
     padding: 16px;
     overflow: auto;
     color: #fff;
-    background-color: #1a1a1a;
+    background-color: #000;
     font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -108,7 +108,7 @@ body {
     height: min(900px, calc(100vh - 93px));
     overflow: auto;
     padding: 8px;
-    background-color: #1a1a1a;
+    background-color: #000;
     overscroll-behavior: contain;
 }
 
