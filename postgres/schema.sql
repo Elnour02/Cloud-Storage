@@ -150,7 +150,8 @@ BEGIN
         ORDER BY id
     LOOP
         UPDATE files
-        SET size = size + p_size
+        SET size = size + p_size,
+            modified_at = CURRENT_TIMESTAMP
         WHERE id = ancestor_folder.id
             AND owner_id = p_owner_id
             AND is_directory = TRUE;
@@ -214,7 +215,6 @@ BEGIN
     WHERE id IN (
         SELECT id
         FROM folder_ancestors
-        WHERE parent_id IS NOT NULL
     )
         AND owner_id = NEW.owner_id
         AND is_directory = TRUE;

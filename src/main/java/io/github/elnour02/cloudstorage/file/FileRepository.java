@@ -130,12 +130,39 @@ public class FileRepository {
                 """;
 
         try (Connection connection = database.getConnection()) {
-            try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                statement.setString(1, name);
-                statement.setLong(2, userId);
-                statement.setLong(3, folderId);
-                statement.setLong(4, userId);
-                return statement.executeUpdate() > 0;
+            // One transaction: the new folder and the modified date of every folder above it change together
+            connection.setAutoCommit(false);
+
+            try {
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    statement.setString(1, name);
+                    statement.setLong(2, userId);
+                    statement.setLong(3, folderId);
+                    statement.setLong(4, userId);
+                    if (statement.executeUpdate() == 0) {
+                        connection.rollback();
+                        return false;
+                    }
+                }
+
+                // A size change of 0 leaves sizes as they are and only bumps the ancestors' modified dates
+                try (PreparedStatement statement = connection.prepareStatement("SELECT update_ancestor_folder_sizes(?, ?, 0)")) {
+                    statement.setLong(1, userId);
+                    statement.setLong(2, folderId);
+                    statement.execute();
+                }
+
+                connection.commit();
+                return true;
+            }
+            catch (SQLException e) {
+                try {
+                    connection.rollback();
+                }
+                catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                throw e;
             }
         }
     }
