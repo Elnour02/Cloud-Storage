@@ -23,6 +23,8 @@ public class FileRepository {
         ALREADY_EXISTS
     }
 
+    public record FolderPathEntry(long id, String name) {}
+
     public record DownloadEntry(String relativePath, String storageKey, String mimeType, boolean directory) {}
 
     private final Database database;
@@ -343,6 +345,52 @@ public class FileRepository {
             try (ResultSet resultSet = statement.executeQuery()) {
                 resultSet.next();
                 return resultSet.getBoolean(1);
+            }
+        }
+    }
+
+    // Path from just below the root down to the parent of the given folder, as [id, name] pairs.
+    // An empty list means the parent is the root folder. Returns null when the folder does not exist,
+    // is not a directory, belongs to another user or is itself the root (which has no parent)
+    public List<FolderPathEntry> getParentFolderPath(long userId, long folderId) throws SQLException {
+        String sql = """
+                WITH RECURSIVE ancestors(id, name, parent_id, depth, visited_ids) AS (
+                    SELECT parent.id, parent.name, parent.parent_id, 0, ARRAY[target.id, parent.id]
+                    FROM files target
+                    JOIN files parent ON parent.id = target.parent_id AND parent.owner_id = ?
+                    WHERE target.id = ? AND target.owner_id = ? AND target.is_directory = TRUE
+
+                    UNION ALL
+
+                    SELECT parent.id, parent.name, parent.parent_id, ancestors.depth + 1, ancestors.visited_ids || parent.id
+                    FROM files parent
+                    JOIN ancestors ON parent.id = ancestors.parent_id
+                    WHERE parent.owner_id = ?
+                      AND NOT parent.id = ANY(ancestors.visited_ids)
+                )
+                SELECT id, name, parent_id
+                FROM ancestors
+                ORDER BY depth DESC
+                """;
+
+        try (Connection connection = database.getConnection();
+            PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            statement.setLong(2, folderId);
+            statement.setLong(3, userId);
+            statement.setLong(4, userId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<FolderPathEntry> path = new ArrayList<>();
+                boolean parentFound = false;
+                while (resultSet.next()) {
+                    parentFound = true;
+                    // The root folder is not part of the browser path
+                    if (resultSet.getObject("parent_id") == null)
+                        continue;
+                    path.add(new FolderPathEntry(resultSet.getLong("id"), resultSet.getString("name")));
+                }
+                return parentFound ? path : null;
             }
         }
     }

@@ -428,6 +428,27 @@ public class FileService {
         return safeMimeType.startsWith("text/") ? "text/plain" : safeMimeType;
     }
 
+    // Breadcrumb path of the folder's parent as [{id, name}, ...]; empty when the parent is the root.
+    // Null when the folder is not found or is the root itself
+    public ArrayList<Map<String, Object>> getParentFolderPath(String username, long folderId) throws SQLException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return null;
+
+        List<FileRepository.FolderPathEntry> path = fileRepo.getParentFolderPath(userId, folderId);
+        if (path == null)
+            return null;
+
+        ArrayList<Map<String, Object>> segments = new ArrayList<>();
+        for (FileRepository.FolderPathEntry entry : path) {
+            Map<String, Object> segment = new LinkedHashMap<>();
+            segment.put("id", Long.toString(entry.id()));
+            segment.put("name", entry.name());
+            segments.add(segment);
+        }
+        return segments;
+    }
+
     public Long getRootFolderId(String username) throws SQLException {
         Long userId = userRepo.getUserIdByUsername(username);
         return userId == null ? null : fileRepo.getRootFolderId(userId);

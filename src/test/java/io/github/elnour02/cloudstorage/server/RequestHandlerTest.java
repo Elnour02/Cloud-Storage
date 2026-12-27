@@ -260,6 +260,39 @@ class RequestHandlerTest {
     }
 
     @Test
+    void getParentReturnsParentPathJson() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc");
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        ArrayList<java.util.Map<String, Object>> parentPath = new ArrayList<>();
+        java.util.Map<String, Object> segment = new java.util.LinkedHashMap<>();
+        segment.put("id", "3");
+        segment.put("name", "Photos");
+        parentPath.add(segment);
+        when(files.getParentFolderPath("alice", 7L)).thenReturn(parentPath);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/api/files/7/parent", request);
+
+        verify(response).sendTextResponse(output, "200 OK", "[{\"id\":\"3\",\"name\":\"Photos\"}]", "application/json");
+    }
+
+    @Test
+    void getParentReturnsNotFoundForRootOrMissingFolder() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc");
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        when(files.getParentFolderPath("alice", 7L)).thenReturn(null);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/api/files/7/parent", request);
+
+        verify(response).sendTextResponse(output, "404 Not Found", "Folder not found", "text/plain");
+    }
+
+    @Test
     void postRejectsNegativeContentLength() throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 

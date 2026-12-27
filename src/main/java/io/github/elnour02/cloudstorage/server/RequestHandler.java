@@ -362,6 +362,32 @@ public class RequestHandler {
                 }
                 return;
             }
+
+            if (path.endsWith("/parent")) {
+                Long folderId = parseIdFromPath(path, "/parent");
+                if (folderId == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                    return;
+                }
+
+                ArrayList<Map<String, Object>> parentPath;
+                try {
+                    parentPath = fileServ.getParentFolderPath(username, folderId);
+                }
+                catch (SQLException e) {
+                    System.err.println("Load parent folder error: " + e);
+                    responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load parent folder", "text/plain");
+                    return;
+                }
+
+                if (parentPath == null) {
+                    responseServ.sendTextResponse(os, "404 Not Found", "Folder not found", "text/plain");
+                    return;
+                }
+
+                responseServ.sendTextResponse(os, "200 OK", Jsoner.serialize(parentPath), "application/json");
+                return;
+            }
             
             try {
                 Long folderId = path.equals("/api/files") || path.equals("/api/files/") ? fileServ.getRootFolderId(username) : parseIdFromPath(path, null);

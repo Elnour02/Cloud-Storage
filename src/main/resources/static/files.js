@@ -75,13 +75,14 @@ if (
     throw new Error("The left-panel toggle could not be initialized");
 }
 
+const viewModeStorageKey = "fileBrowserViewMode";
+const sortStorageKey = "fileBrowserSort";
 let currentSection = "all-files";
 let currentPathSegments = getPathSegmentsFromLocation();
 let renamingFile = null;
 let currentUsername = null;
-const viewModeStorageKey = "fileBrowserViewMode";
-const sortStorageKey = "fileBrowserSort";
 let fileSort = getStoredFileSort();
+let parentNavigationPending = false;
 
 function getStoredFileSort() {
     try {
@@ -516,8 +517,52 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !newMenu.hidden) {
         setNewMenuOpen(false);
         newButton.focus();
+        return;
+    }
+
+    if (event.key === "Backspace" && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        // Leave Backspace alone while typing or while a dialog is open
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select")))
+            return;
+        if (document.querySelector("dialog[open]"))
+            return;
+
+        event.preventDefault();
+        goToParentFolder();
     }
 });
+
+async function goToParentFolder() {
+    if (currentSection !== "all-files" || currentPathSegments.length === 0 || parentNavigationPending)
+        return;
+
+    const folderId = currentPathSegments.at(-1).id;
+    parentNavigationPending = true;
+    try {
+        const response = await fetch(`/api/files/${encodeURIComponent(folderId)}/parent`);
+        if (response.status === 401) {
+            window.location.href = "/";
+            return;
+        }
+        if (!response.ok)
+            throw new Error(`Parent folder request failed with status ${response.status}`);
+
+        const parentPath = await response.json();
+        if (!Array.isArray(parentPath))
+            throw new Error("The parent folder response is not a path");
+
+        // Ignore the result if the user navigated elsewhere while the request was in flight
+        if (currentSection === "all-files" && currentPathSegments.at(-1)?.id === folderId)
+            navigateToPath(parentPath.map((segment) => ({ name: String(segment.name), id: String(segment.id) })));
+    }
+    catch (error) {
+        console.error("Unable to go to the parent folder:", error);
+    }
+    finally {
+        parentNavigationPending = false;
+    }
+}
 
 const setPanelHidden = (isHidden) => {
     const isPortraitPanelOpen = !isHidden && portraitPhone.matches;
