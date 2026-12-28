@@ -42,6 +42,8 @@ const confirmDialogTitle = document.querySelector("#confirm-dialog-title");
 const confirmDialogMessage = document.querySelector(".confirm-dialog-message");
 const confirmDialogCancel = document.querySelector(".confirm-dialog-cancel");
 const confirmDialogConfirm = document.querySelector(".confirm-dialog-confirm");
+// Must match the breakpoints in files.css: on narrow screens the side panel starts hidden, and on a portrait
+// phone it opens over the file list
 const narrowViewport = window.matchMedia("(max-width: 800px), (max-width: 1000px) and (max-height: 500px) and (orientation: landscape)");
 const portraitPhone = window.matchMedia("(max-width: 640px) and (orientation: portrait)");
 
@@ -193,9 +195,10 @@ function updateFileSortButtons() {
         const isEnabled = button.dataset.sortColumn === fileSort.column;
         button.setAttribute("aria-sort", isEnabled ? (fileSort.direction === "asc" ? "ascending" : "descending") : "none");
         const arrow = button.querySelector(".file-sort-arrow");
-        if (arrow)
+        if (arrow) {
             arrow.classList.toggle("is-descending", isEnabled && fileSort.direction === "desc");
             arrow.classList.toggle("is-active", isEnabled);
+        }
     });
 }
 
@@ -225,6 +228,8 @@ function getStoredGridViewEnabled() {
     }
 }
 
+// Positioned like the file actions menu (see createActionsCell in files-list.js): measured against the visual
+// viewport and kept on screen
 function setUserMenuOpen(isOpen) {
     userMenu.hidden = !isOpen;
     userAvatar.setAttribute("aria-expanded", String(isOpen));
@@ -332,17 +337,23 @@ function navigateToPath(segments, updateHistory = true) {
     reloadFiles();
 }
 
-function getFileNameWithoutExtension(name) {
+// The extension starts at the last dot, but a leading dot (.env) or a trailing one does not start one. The
+// server uses the same rule
+function getFileExtension(name) {
     const extensionSeparator = name.lastIndexOf(".");
-    return extensionSeparator > 0 && extensionSeparator < name.length - 1
-        ? name.slice(0, extensionSeparator)
-        : name;
+    return extensionSeparator > 0 && extensionSeparator < name.length - 1 ? name.slice(extensionSeparator) : "";
+}
+
+function getFileNameWithoutExtension(name) {
+    return name.slice(0, name.length - getFileExtension(name).length);
 }
 
 function openRenameDialog(file) {
     renamingFile = file;
     nameDialogTitle.textContent = `Rename ${file.isDirectory ? "folder" : "file"}`;
-    folderNameLabel.textContent = "New name";
+    // A file keeps its extension whatever is typed, so the label says which one
+    const extension = file.isDirectory ? "" : getFileExtension(file.name);
+    folderNameLabel.textContent = extension ? `New name (keeps ${extension})` : "New name";
     folderNameInput.value = file.isDirectory ? file.name : getFileNameWithoutExtension(file.name);
     folderNameInput.placeholder = "Enter a new name";
     nameDialogSubmitButton.textContent = "Rename";
@@ -405,7 +416,6 @@ function showUploadDialog(input) {
     if (files.length === 0)
         return;
     isUploading = false;
-    isUploading = false;
     uploadProgress.max = files.length;
     uploadProgress.value = 0;
     uploadProgress.hidden = false;
@@ -435,6 +445,8 @@ class UploadRequestError extends Error {
 
 class UploadNetworkError extends Error {}
 
+// The body is the raw file; its path (including folders, for a folder upload) and its own modified time are
+// sent in headers
 function uploadFile(file, relativePath, destinationFolderId) {
     return new Promise((resolve, reject) => {
         const request = new XMLHttpRequest();
@@ -465,6 +477,8 @@ async function startUpload(input, files) {
     isUploading = true;
 
     try {
+        // One file at a time: the first failure stops the rest, and the files of a folder upload never compete
+        // to create the same subfolders
         for (const file of files) {
             await uploadFile(file, file.webkitRelativePath || file.name, destinationFolderId);
             uploadedCount += 1;
@@ -526,27 +540,7 @@ uploadProgressDialog.addEventListener("cancel", (event) => {
         event.preventDefault();
 });
 
-folderNameInput.addEventListener("beforeinput", (event) => {
-    if (
-        renamingFile &&
-        !renamingFile.isDirectory &&
-        event instanceof InputEvent &&
-        event.data?.includes(".")
-    )
-        event.preventDefault();
-});
-
 folderNameInput.addEventListener("input", () => {
-    if (renamingFile && !renamingFile.isDirectory && folderNameInput.value.includes(".")) {
-        const value = folderNameInput.value;
-        const selectionStart = folderNameInput.selectionStart;
-        folderNameInput.value = value.replaceAll(".", "");
-        if (selectionStart !== null) {
-            const nextPosition = value.slice(0, selectionStart).replaceAll(".", "").length;
-            folderNameInput.setSelectionRange(nextPosition, nextPosition);
-        }
-    }
-
     if (!folderErrorMessage.hidden)
         clearFolderError();
 });
@@ -558,6 +552,21 @@ cancelFolderButton.addEventListener("click", () => {
 nameDialogForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearFolderError();
+
+    // The server refuses this too; checking here gives a clearer message than its generic one
+    if (
+        renamingFile &&
+        !renamingFile.isDirectory &&
+        !getFileExtension(renamingFile.name) &&
+        getFileExtension(folderNameInput.value.trim())
+    ) {
+        folderErrorMessage.textContent = "A file without an extension cannot get one by renaming";
+        folderErrorMessage.hidden = false;
+        folderNameInput.setAttribute("aria-invalid", "true");
+        folderNameInput.focus();
+        return;
+    }
+
     nameDialogSubmitButton.disabled = true;
 
     try {
@@ -613,6 +622,7 @@ nameDialogForm.addEventListener("submit", async (event) => {
     }
 });
 
+// A click anywhere outside an open menu closes it
 document.addEventListener("click", (event) => {
     if (event.target instanceof Node && !newButton.parentElement?.contains(event.target))
         setNewMenuOpen(false);
@@ -627,6 +637,8 @@ document.addEventListener("click", (event) => {
     });
 });
 
+// The file actions menus are positioned once when opened, so they would drift away from their row on scroll.
+// Listening in the capture phase catches scrolling of any element, not only the page
 document.addEventListener("scroll", (event) => {
     if (event.target instanceof Element && event.target.closest(".file-row-actions-menu"))
         return;
@@ -700,6 +712,8 @@ async function goToParentFolder() {
     }
 }
 
+// On a portrait phone the open panel covers the page, and the panel-open class on <html> stops the page behind
+// it from scrolling
 const setPanelHidden = (isHidden) => {
     const isPortraitPanelOpen = !isHidden && portraitPhone.matches;
     pageContent.classList.toggle("panel-hidden", isHidden);

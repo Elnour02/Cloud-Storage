@@ -159,12 +159,39 @@ class FileServiceTest {
     }
 
     @Test
-    void renameItemRejectsPeriodsForFilesButAllowsThemForFolders() throws Exception {
+    void renameItemAllowsPeriodsWhenTheFileKeepsItsExtension() throws Exception {
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
-        when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(false, true);
+        when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(false);
+        when(fileRepository.getItemName(42L, 1L)).thenReturn(".config.json");
+        when(fileRepository.renameItem(42L, 1L, ".settings")).thenReturn(true);
+        when(fileRepository.renameItem(42L, 1L, "photo.png")).thenReturn(true);
+
+        assertEquals(FileService.RenameResult.RENAMED, fileService.renameItem("alice", 1L, ".settings"));
+        assertEquals(FileService.RenameResult.RENAMED, fileService.renameItem("alice", 1L, "photo.png"));
+        verify(fileRepository).renameItem(42L, 1L, ".settings");
+        verify(fileRepository).renameItem(42L, 1L, "photo.png");
+    }
+
+    @Test
+    void renameItemDoesNotLetAFileWithoutExtensionGainOne() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(false);
+        when(fileRepository.getItemName(42L, 1L)).thenReturn(".env");
+        when(fileRepository.renameItem(42L, 1L, ".secrets")).thenReturn(true);
+        when(fileRepository.renameItem(42L, 1L, "notes.")).thenReturn(true);
+
+        assertEquals(FileService.RenameResult.INVALID_NAME, fileService.renameItem("alice", 1L, "readme.md"));
+        assertEquals(FileService.RenameResult.RENAMED, fileService.renameItem("alice", 1L, ".secrets"));
+        assertEquals(FileService.RenameResult.RENAMED, fileService.renameItem("alice", 1L, "notes."));
+        verify(fileRepository, never()).renameItem(42L, 1L, "readme.md");
+    }
+
+    @Test
+    void renameItemAllowsPeriodsForFolders() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getItemIsDirectory(42L, 1L)).thenReturn(true);
         when(fileRepository.renameItem(42L, 1L, "new.name")).thenReturn(true);
 
-        assertEquals(FileService.RenameResult.INVALID_NAME, fileService.renameItem("alice", 1L, "new.name"));
         assertEquals(FileService.RenameResult.RENAMED, fileService.renameItem("alice", 1L, "new.name"));
         verify(fileRepository).renameItem(42L, 1L, "new.name");
     }

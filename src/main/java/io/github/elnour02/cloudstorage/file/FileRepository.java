@@ -213,7 +213,7 @@ public class FileRepository {
                 UPDATE files
                 SET name = CASE
                         WHEN is_directory THEN ?
-                        WHEN position('.' in name) > 1 AND position('.' in reverse(name)) > 1
+                        WHEN position('.' in reverse(name)) > 1 AND position('.' in reverse(name)) < char_length(name)
                             THEN ? || substring(name from char_length(name) - position('.' in reverse(name)) + 1)
                         ELSE ?
                     END,

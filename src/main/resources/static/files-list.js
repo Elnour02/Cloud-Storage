@@ -1,9 +1,12 @@
 import { getBrowserPath } from "/static/files-navigation.js";
 
+// One list is shown at a time: loading a new one aborts the previous list request and its thumbnail requests
 let thumbnailObserver = null;
 let fileListRequestController = null;
 const activeThumbnailRequests = new Map();
 
+// Thumbnails are fetched with fetch() instead of <img src> so they can be aborted when the list changes. They are
+// shown through object URLs, which must be revoked to free the image data
 function cancelThumbnailRequests(fileListBody) {
     fileListBody?.querySelectorAll("img[data-thumbnail-src], img[src]").forEach((thumbnail) => {
         if (!(thumbnail instanceof HTMLImageElement))
@@ -37,6 +40,8 @@ function disconnectThumbnailObserver(fileListBody) {
     thumbnailObserver = null;
 }
 
+// A row's thumbnail is requested only once the row scrolls into view; until then its URL waits in
+// data-thumbnail-src
 function observeVisibleThumbnails(fileListBody) {
     thumbnailObserver = new IntersectionObserver((entries, observer) => {
         for (const entry of entries) {
@@ -95,6 +100,7 @@ export function closeFileActionsMenu(menu) {
     menu.previousElementSibling?.setAttribute("aria-expanded", "false");
 }
 
+// Types the preview page can show; other files are downloaded when opened
 export function isPreviewableMimeType(mimeType) {
     return typeof mimeType === "string" && (
         mimeType.startsWith("image/") ||
@@ -104,6 +110,7 @@ export function isPreviewableMimeType(mimeType) {
     );
 }
 
+// The URL format is described in preview.js
 export function getPreviewPath(file, parentFolderId) {
     return `/preview/${encodeURIComponent(file.name)}-${encodeURIComponent(file.id)}/${parentFolderId}`;
 }
@@ -118,6 +125,7 @@ function formatFileSize(size) {
     return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+// Saves where to come back to before leaving for the preview page (see restorePreviewReturnPosition)
 function openFilePreview(file, currentPathSegments, row) {
     const parentFolderId = currentPathSegments.at(-1)?.id ?? "root";
     const fileListBody = row.closest(".file-list-body");
@@ -307,6 +315,8 @@ function createActionsCell(file, actions) {
     const actionsMenu = document.createElement("div");
     actionsMenu.className = "new-menu file-row-actions-menu";
     actionsMenu.setAttribute("aria-label", `Actions for ${file.name}`);
+    // As a popover the menu is drawn above everything else, so the scrolling list cannot clip it; it is placed
+    // with --menu-top and --menu-left
     actionsMenu.setAttribute("popover", "manual");
     actionsMenu.hidden = true;
 
@@ -333,6 +343,8 @@ function createActionsCell(file, actions) {
         if (!isOpen) {
             actionsMenu.hidden = false;
 
+            // Measured against the visual viewport, so the menu stays on screen on a zoomed-in phone. It opens
+            // below the button, or above it when there is more room there, and is kept within the screen edges
             const viewport = window.visualViewport;
             const viewportLeft = viewport?.offsetLeft ?? 0;
             const viewportTop = viewport?.offsetTop ?? 0;
@@ -349,6 +361,7 @@ function createActionsCell(file, actions) {
             if (typeof actionsMenu.showPopover === "function")
                 actionsMenu.showPopover();
 
+            // The menu has to be visible to measure it, so it is shown at the screen corner first and then moved
             const menuBounds = actionsMenu.getBoundingClientRect();
             const availableBelow = viewportTop + viewportHeight - margin - buttonBounds.bottom - gap;
             const availableAbove = buttonBounds.top - gap - viewportTop - margin;
@@ -546,6 +559,8 @@ export function showFileListMessage(fileListBody, message) {
     fileListBody.replaceChildren(messageElement);
 }
 
+// Back from a preview: restores the list's scroll position, and centers the previewed file if it is out of view
+// (previous/next in the preview may have moved to a file further down). The stored entry is used only once
 function restorePreviewReturnPosition(fileListBody, browserPath) {
     let returnLocation;
     try {
@@ -649,6 +664,7 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
         if (!Array.isArray(files))
             throw new Error("The file list response was not an array");
 
+        // The user may have moved to another folder or section while this request was in flight
         if (getCurrentSection() !== "all-files" || getBrowserPath(getCurrentPathSegments()) !== requestedBrowserPath)
             return;
 

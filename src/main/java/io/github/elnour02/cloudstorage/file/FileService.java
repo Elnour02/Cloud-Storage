@@ -409,14 +409,15 @@ public class FileService {
             Boolean isDirectory = fileRepo.getItemIsDirectory(userId, fileId);
             if (isDirectory == null)
                 return RenameResult.FILE_NOT_FOUND;
-            // The client sends a file's new name without its extension; a dot would let a rename change the type
-            if (!isDirectory && name.contains("."))
-                return RenameResult.INVALID_NAME;
+            // A rename never changes a file's extension. The client sends the new name without it, and the repository
+            // adds the existing one back, so the new name may contain dots (".settings" + ".json"). A file without an
+            // extension keeps the whole new name, so that name must not create one ("README" cannot become "readme.md")
             if (!isDirectory) {
                 String existingName = fileRepo.getItemName(userId, fileId);
                 String existingExtension = getFileExtension(existingName);
-                if (existingExtension != null
-                        && (name.codePointCount(0, name.length()) + existingExtension.codePointCount(0, existingExtension.length()) > 255))
+                if (existingExtension.isEmpty() && !getFileExtension(name).isEmpty())
+                    return RenameResult.INVALID_NAME;
+                if (name.codePointCount(0, name.length()) + existingExtension.codePointCount(0, existingExtension.length()) > 255)
                     return RenameResult.INVALID_NAME;
             }
 

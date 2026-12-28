@@ -81,14 +81,6 @@ body {
     background-color: #000;
 }
 
-.preview-frame {
-    display: block;
-    width: min(100%, 1120px);
-    height: min(900px, calc(100vh - 93px));
-    background-color: #fff;
-    border: 0;
-}
-
 .preview-text {
     display: block;
     width: min(100%, 1120px);
@@ -153,7 +145,6 @@ body {
     background-color: #000;
 }
 
-.preview-frame[hidden],
 .preview-text[hidden],
 .preview-pdf[hidden],
 .preview-image[hidden],
@@ -246,7 +237,6 @@ body {
         padding: 0;
     }
 
-    .preview-frame,
     .preview-text,
     .preview-image,
     .preview-video {

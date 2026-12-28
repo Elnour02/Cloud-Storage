@@ -17,6 +17,7 @@ const loginForm = document.getElementById("login-form");
 const loginErrorMessage = document.getElementById("login-error-message");
 const rememberMeInput = document.getElementById("remember-me");
 
+// One page serves both login and registration: the URL hash (#register) picks the mode, so switching needs no reload
 function updateAuthMode() {
     const isRegisterMode = window.location.hash === "#register";
 
@@ -31,19 +32,23 @@ function updateAuthMode() {
     updateInputValidation();
 }
 
+// Shows registration mistakes while typing, following the server's rules; the server checks everything again.
+// Login input is not checked here: the server gives the same answer for malformed and wrong credentials
 function updateInputValidation() {
     loginErrorMessage.hidden = true;
     loginErrorMessage.textContent = "";
 
     const isRegisterMode = window.location.hash === "#register";
     const usernameEmpty = usernameInput.value.length === 0;
+    // Array.from counts characters (code points) like the server does, so an emoji counts as one. The 64-character
+    // password limit needs no check here: the fields' maxlength counts UTF-16 units, which is never fewer
     const usernameTooShort = isRegisterMode && !usernameEmpty && Array.from(usernameInput.value).length < 3;
     const usernameInvalid = isRegisterMode && !usernameEmpty
         && (!/^[\p{L}0-9_-]+$/u.test(usernameInput.value) || Array.from(usernameInput.value).length > 20);
     const passwordEmpty = passwordInput.value.length === 0;
     const confirmPasswordEmpty = confirmPasswordInput.value.length === 0;
-    const passwordTooShort = isRegisterMode && !passwordEmpty && passwordInput.value.length < 8;
-    const confirmPasswordTooShort = isRegisterMode && !confirmPasswordEmpty && confirmPasswordInput.value.length < 8;
+    const passwordTooShort = isRegisterMode && !passwordEmpty && Array.from(passwordInput.value).length < 8;
+    const confirmPasswordTooShort = isRegisterMode && !confirmPasswordEmpty && Array.from(confirmPasswordInput.value).length < 8;
     const passwordsDontMatch = isRegisterMode
         && passwordInput.value.length > 0
         && confirmPasswordInput.value.length > 0
@@ -70,6 +75,7 @@ function updateInputValidation() {
             || passwordsDontMatch);
 }
 
+// One toggle shows or hides both password fields
 passwordToggle.addEventListener("click", () => {
     const isVisible = passwordInput.type === "password";
     const label = isVisible ? "Hide password" : "Show password";
@@ -102,20 +108,22 @@ loginForm.addEventListener("submit", async (event) => {
                 rememberMe: rememberMeInput.checked
             })
         });
-        console.log(`${isRegisterMode ? "Register" : "Login"} response status:`, response.status);
 
         if (response.ok) {
             window.location.href = "/files";
         }
-        else if (isRegisterMode && response.status === 409) {
-            const errorMessage = await response.text();
-            if (errorMessage === "Username already exists") {
-                loginErrorMessage.textContent = errorMessage;
-                loginErrorMessage.hidden = false;
+        else if (isRegisterMode) {
+            // The checks while typing catch most invalid input, so a 400 means the server's rules disagreed with them
+            loginErrorMessage.textContent = response.status === 409
+                ? "Username already exists"
+                : response.status === 400
+                    ? "Check your username and password and try again"
+                    : "Unable to register right now, please try again later";
+            loginErrorMessage.hidden = false;
+            if (response.status === 409)
                 usernameInput.setAttribute("aria-invalid", "true");
-            }
         }
-        else if (!isRegisterMode) {
+        else {
             loginErrorMessage.textContent = await response.text();
             loginErrorMessage.hidden = false;
             usernameInput.setAttribute("aria-invalid", "true");

@@ -8,9 +8,10 @@ const message = document.querySelector(".preview-message");
 const stage = document.querySelector(".preview-stage");
 const textPreview = document.querySelector(".preview-text");
 const pdfPreview = document.querySelector(".preview-pdf");
-const frame = document.querySelector(".preview-frame");
 const image = document.querySelector(".preview-image");
 const video = document.querySelector(".preview-video");
+// Preview URLs are /preview/<name>-<fileId>/<parent folder id, or "root">. The parent folder is loaded to get the
+// previous/next files
 const previewMatch = window.location.pathname.match(/^\/preview\/.+-([1-9]\d*)\/(root|[1-9]\d*)$/);
 
 if (
@@ -22,7 +23,6 @@ if (
     !(stage instanceof HTMLElement) ||
     !(textPreview instanceof HTMLPreElement) ||
     !(pdfPreview instanceof HTMLDivElement) ||
-    !(frame instanceof HTMLIFrameElement) ||
     !(image instanceof HTMLImageElement) ||
     !(video instanceof HTMLVideoElement)
 ) {
@@ -43,6 +43,8 @@ let pdfPageObserver = null;
 let pdfLoadId = 0;
 const pdfRenderTasks = new Set();
 
+// The folder page stores its path and scroll position in sessionStorage before opening a preview. The entry is
+// rewritten with the file shown now, so closing the preview returns to the folder with that file in view
 function updateReturnLocation(fileId) {
     if (!returnPath)
         return;
@@ -59,6 +61,8 @@ function updateReturnLocation(fileId) {
     }
 }
 
+// A stored location is used only if it belongs to this file and points into /files, so a stale or edited
+// entry cannot send the user anywhere else
 function loadReturnLocation() {
     try {
         const storedReturn = sessionStorage.getItem(returnStorageKey);
@@ -81,6 +85,8 @@ function loadReturnLocation() {
     }
 }
 
+// Bumping pdfLoadId makes any work still in flight for the previous PDF (download, pdf.js loading, page
+// rendering) see a different id and stop instead of drawing into the new preview
 function resetPdfPreview() {
     pdfLoadId += 1;
     pdfRequestController?.abort();
@@ -104,6 +110,8 @@ function resetPdfPreview() {
     updatePdfNavigationContrast();
 }
 
+// On phones the previous/next buttons sit on top of the PDF. A button over a (white) page switches to a dark
+// style so it stays visible
 function updatePdfNavigationContrast() {
     const isMobilePdf = stage.classList.contains("preview-stage-pdf") &&
         window.matchMedia("(max-width: 600px)").matches;
@@ -141,9 +149,6 @@ function renderCurrentFile(updateHistory = false) {
     resetPdfPreview();
     textRequestController?.abort();
     textRequestController = null;
-    frame.removeAttribute("src");
-    frame.dataset.fileId = "";
-    frame.hidden = true;
     textPreview.hidden = true;
     textPreview.textContent = "";
     image.hidden = true;
@@ -151,6 +156,7 @@ function renderCurrentFile(updateHistory = false) {
     image.removeAttribute("src");
     video.pause();
     video.removeAttribute("src");
+    // Without load() the element keeps the previous video and may go on buffering it
     video.load();
 
     fileName.textContent = file.name;
@@ -175,10 +181,6 @@ function renderCurrentFile(updateHistory = false) {
     }
     else if (file.mimeType === "application/pdf") {
         loadPdfPreview(file.id, previewUrl);
-    }
-    else {
-        frame.dataset.fileId = file.id;
-        frame.src = previewUrl;
     }
 
     previousButton.disabled = currentIndex === 0;
@@ -205,10 +207,13 @@ async function loadPdfPreview(fileId, previewUrl) {
         if (!response.ok)
             throw new Error(`PDF preview request failed with status ${response.status}`);
 
+        // Each await below can outlast a switch to another file; these checks drop the result when this PDF is
+        // no longer the one being shown
         const data = new Uint8Array(await response.arrayBuffer());
         if (controller.signal.aborted || loadId !== pdfLoadId || files[currentIndex]?.id !== fileId)
             return;
 
+        // pdf.js is large, so it is loaded only when a PDF is opened
         const pdfjs = await import("/static/vendor/pdfjs/pdf.mjs");
         if (controller.signal.aborted || loadId !== pdfLoadId || files[currentIndex]?.id !== fileId)
             return;
@@ -244,9 +249,13 @@ async function loadPdfPreview(fileId, previewUrl) {
     }
 }
 
+// Every page gets an empty placeholder with its aspect ratio up front, so the scroll height is right from the
+// start. Canvases are drawn only for pages near the visible area and cleared again once far away, which keeps
+// memory bounded for long PDFs
 async function createPdfPages(pdfDocument, loadId) {
     const pageStates = new WeakMap();
     const pageElements = [];
+    // On larger screens each page is sized to fit entirely in view; on phones pages use the full width and scroll
     const fitPageToViewport = !window.matchMedia("(max-width: 600px)").matches;
     const availablePageWidth = Math.max(1, pdfPreview.clientWidth - 16);
     const availablePageHeight = Math.max(1, pdfPreview.clientHeight - 28);
@@ -317,6 +326,7 @@ async function renderPdfPage(pageElement, pageState, loadId) {
             return;
 
         const baseViewport = pageState.page.getViewport({ scale: 1 });
+        // Draw at the screen's pixel density so text stays sharp, capped at 2x to limit canvas memory
         const outputScale = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = pageState.page.getViewport({
             scale: pageWidth / baseViewport.width * outputScale
@@ -406,7 +416,6 @@ function showMessage(text) {
     stage.classList.remove("preview-stage-text");
     stage.classList.remove("preview-stage-pdf");
     textPreview.hidden = true;
-    frame.hidden = true;
     image.hidden = true;
     video.pause();
     video.hidden = true;
@@ -423,6 +432,8 @@ function closePreview() {
     window.location.assign("/files");
 }
 
+// Loads the parent folder to get this file's details and the list previous/next moves through, which holds only
+// files that can be previewed
 async function loadPreviewFiles() {
     if (!currentFileId || !parentFolderId) {
         showMessage("Unable to open this preview\nPlease try again later");
@@ -451,6 +462,7 @@ async function loadPreviewFiles() {
                 throw new Error("The file list response contained an invalid MIME type");
         });
 
+        // A link to a file that cannot be previewed downloads it instead
         const requestedFile = directoryContents.find((file) => file.id === currentFileId);
         if (requestedFile && !requestedFile.isDirectory && !isPreviewableMimeType(requestedFile.mimeType)) {
             window.location.assign(`/api/files/${encodeURIComponent(requestedFile.id)}/download`);
@@ -529,15 +541,7 @@ function handlePreviewKeydown(event) {
 
 document.addEventListener("keydown", handlePreviewKeydown);
 
-frame.addEventListener("load", () => {
-    if (frame.dataset.fileId !== files[currentIndex]?.id)
-        return;
-
-    frame.hidden = false;
-    const frameDocument = frame.contentDocument;
-    frameDocument?.addEventListener("keydown", handlePreviewKeydown, true);
-});
-
+// Previous/next push history entries without leaving this page, so Back/Forward land here and switch files
 window.addEventListener("popstate", () => {
     const match = window.location.pathname.match(/^\/preview\/.+-([1-9]\d*)\/(root|[1-9]\d*)$/);
     if (!match || match[2] !== parentFolderId)

@@ -6,6 +6,9 @@ export function getSectionFromLocation() {
     return section ?? "all-files";
 }
 
+// Folder URLs look like /files/<name>-<id>/<name>-<id>, one segment per folder from the root down. The id
+// after the last "-" identifies the folder (names may contain "-" themselves); the name is there for readability.
+// A malformed path falls back to the root folder
 export function getPathSegmentsFromLocation() {
     const pathname = window.location.pathname;
     if (pathname === "/files" || pathname === "/files/")
@@ -33,11 +36,13 @@ export function getPathSegmentsFromLocation() {
     }
 }
 
+// The inverse of getPathSegmentsFromLocation
 export function getBrowserPath(segments) {
     return `/files${segments.map((segment) => `/${encodeURIComponent(segment.name)}-${segment.id}`).join("")}`;
 }
 
 export function renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath) {
+    // Sections that are not folders show a single label instead of a clickable path
     const sectionLabels = { "shared-with-you": "Shared with you" };
     if (currentSection in sectionLabels) {
         const item = document.createElement("li");
@@ -72,6 +77,7 @@ export function renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegmen
         return item;
     }));
 
+    // A deep path overflows the bar; scroll it so the current folder (the last crumb) stays visible
     const breadcrumbBar = breadcrumbs.parentElement;
     if (breadcrumbBar instanceof HTMLElement)
         breadcrumbBar.scrollLeft = breadcrumbBar.scrollWidth;
