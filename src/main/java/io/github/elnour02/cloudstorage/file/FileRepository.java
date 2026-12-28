@@ -376,41 +376,6 @@ public class FileRepository {
         }
     }
 
-    private Long getChildDirectoryId(Connection connection, long userId, long parentId, String name) throws SQLException {
-        String sql = """
-                SELECT id
-                FROM files
-                WHERE parent_id = ? AND owner_id = ? AND name = ? AND is_directory = TRUE AND trashed_at IS NULL
-                """;
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, parentId);
-            statement.setLong(2, userId);
-            statement.setString(3, name);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next() ? resultSet.getLong("id") : null;
-            }
-        }
-    }
-
-    private boolean childExists(Connection connection, long userId, long parentId, String name) throws SQLException {
-        String sql = """
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM files
-                    WHERE parent_id = ? AND owner_id = ? AND name = ? AND trashed_at IS NULL
-                )
-                """;
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, parentId);
-            statement.setLong(2, userId);
-            statement.setString(3, name);
-            try (ResultSet resultSet = statement.executeQuery()) {
-                resultSet.next();
-                return resultSet.getBoolean(1);
-            }
-        }
-    }
-
     // Path from just below the root down to the parent of the given folder, as [id, name] pairs.
     // An empty list means the parent is the root folder. Returns null when the folder does not exist,
     // is not a directory, belongs to another user or is itself the root (which has no parent)
@@ -475,16 +440,6 @@ public class FileRepository {
         }
 
         return null;
-    }
-
-    // Every transaction that changes the shape of a user's tree (upload, new folder, trash, restore, purge)
-    // takes this lock first, so for example an upload cannot add a file to a folder while it is being trashed.
-    // It is released when the transaction ends
-    private void lockUserTree(Connection connection, long userId) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
-            statement.setLong(1, userId);
-            statement.execute();
-        }
     }
 
     // Moves an item, and everything under it, to the trash. The root folder cannot be trashed
@@ -709,27 +664,6 @@ public class FileRepository {
         }
     }
 
-    // "name", then "name (1)", "name (2)", ...; a file keeps its extension after the number
-    static String getRestoredName(String name, boolean directory, int attempt) {
-        if (attempt == 0)
-            return name;
-
-        String baseName = name;
-        String extension = "";
-        int extensionSeparator = name.lastIndexOf('.');
-        if (!directory && extensionSeparator > 0 && extensionSeparator < name.length() - 1) {
-            baseName = name.substring(0, extensionSeparator);
-            extension = name.substring(extensionSeparator);
-        }
-
-        // Shorten the base name so the result still fits the 255-character name limit
-        String suffix = " (" + attempt + ")";
-        int maxBaseLength = Math.max(0, 255 - suffix.length() - extension.codePointCount(0, extension.length()));
-        if (baseName.codePointCount(0, baseName.length()) > maxBaseLength)
-            baseName = baseName.substring(0, baseName.offsetByCodePoints(0, maxBaseLength));
-        return baseName + suffix + extension;
-    }
-
     // Permanently deletes trash entries of one user, with everything that was trashed along with them: only
     // entry rootId when it is given, otherwise every entry trashed before trashedBefore, or the whole trash when
     // that is null too. An item inside a deleted folder that has a trash entry of its own (it was trashed before
@@ -842,6 +776,72 @@ public class FileRepository {
                     userIds.add(resultSet.getLong("owner_id"));
                 return userIds;
             }
+        }
+    }
+
+    // "name", then "name (1)", "name (2)", ...; a file keeps its extension after the number
+    static String getRestoredName(String name, boolean directory, int attempt) {
+        if (attempt == 0)
+            return name;
+
+        String baseName = name;
+        String extension = "";
+        int extensionSeparator = name.lastIndexOf('.');
+        if (!directory && extensionSeparator > 0 && extensionSeparator < name.length() - 1) {
+            baseName = name.substring(0, extensionSeparator);
+            extension = name.substring(extensionSeparator);
+        }
+
+        // Shorten the base name so the result still fits the 255-character name limit
+        String suffix = " (" + attempt + ")";
+        int maxBaseLength = Math.max(0, 255 - suffix.length() - extension.codePointCount(0, extension.length()));
+        if (baseName.codePointCount(0, baseName.length()) > maxBaseLength)
+            baseName = baseName.substring(0, baseName.offsetByCodePoints(0, maxBaseLength));
+        return baseName + suffix + extension;
+    }
+
+    private Long getChildDirectoryId(Connection connection, long userId, long parentId, String name) throws SQLException {
+        String sql = """
+                SELECT id
+                FROM files
+                WHERE parent_id = ? AND owner_id = ? AND name = ? AND is_directory = TRUE AND trashed_at IS NULL
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, parentId);
+            statement.setLong(2, userId);
+            statement.setString(3, name);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getLong("id") : null;
+            }
+        }
+    }
+
+    private boolean childExists(Connection connection, long userId, long parentId, String name) throws SQLException {
+        String sql = """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM files
+                    WHERE parent_id = ? AND owner_id = ? AND name = ? AND trashed_at IS NULL
+                )
+                """;
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, parentId);
+            statement.setLong(2, userId);
+            statement.setString(3, name);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                resultSet.next();
+                return resultSet.getBoolean(1);
+            }
+        }
+    }
+
+    // Every transaction that changes the shape of a user's tree (upload, new folder, trash, restore, purge)
+    // takes this lock first, so for example an upload cannot add a file to a folder while it is being trashed.
+    // It is released when the transaction ends
+    private void lockUserTree(Connection connection, long userId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+            statement.setLong(1, userId);
+            statement.execute();
         }
     }
 
