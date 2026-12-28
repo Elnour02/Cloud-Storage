@@ -172,6 +172,11 @@ html.panel-open .breadcrumb-bar {
     display: none;
 }
 
+/* The trash has no breadcrumbs: the bar is hidden there */
+.breadcrumb-bar[hidden] {
+    display: none;
+}
+
 .workspace-toolbar {
     box-sizing: border-box;
     min-height: 56px;
@@ -263,7 +268,7 @@ html.panel-open .breadcrumb-bar {
     outline-offset: -2px;
 }
 
-.create-folder-dialog {
+.app-dialog {
     box-sizing: border-box;
     width: min(420px, calc(100% - 32px));
     padding: 24px;
@@ -274,7 +279,7 @@ html.panel-open .breadcrumb-bar {
     box-shadow: 0 0 24px rgba(0, 0, 0, 0.75);
 }
 
-.create-folder-dialog::backdrop {
+.app-dialog::backdrop {
     background-color: rgba(0, 0, 0, 0.65);
 }
 
@@ -359,7 +364,7 @@ html.panel-open .breadcrumb-bar {
     background-color: #25a4e4;
 }
 
-.create-folder-dialog h2 {
+.app-dialog h2 {
     margin: 0 0 24px;
     font-size: 20px;
 }
@@ -398,7 +403,7 @@ html.panel-open .breadcrumb-bar {
     font-size: 14px;
 }
 
-.create-folder-actions {
+.dialog-actions {
     display: flex;
     justify-content: flex-end;
     gap: 10px;
@@ -406,7 +411,7 @@ html.panel-open .breadcrumb-bar {
 }
 
 .dialog-cancel-button,
-.dialog-create-button {
+.dialog-confirm-button {
     min-height: 36px;
     padding: 0 14px;
     color: #fff;
@@ -420,7 +425,7 @@ html.panel-open .breadcrumb-bar {
     background-color: #333;
 }
 
-.dialog-create-button {
+.dialog-confirm-button {
     color: #000;
     font-weight: 600;
     background-color: #048acd;
@@ -430,8 +435,35 @@ html.panel-open .breadcrumb-bar {
     background-color: #444;
 }
 
-.dialog-create-button:hover {
+.dialog-confirm-button:hover {
     background-color: #25a4e4;
+}
+
+.dialog-danger-button,
+.empty-trash-button {
+    color: #fff;
+    background-color: #c62828;
+}
+
+.dialog-danger-button:hover,
+.empty-trash-button:hover {
+    background-color: #e53935;
+}
+
+.empty-trash-button:disabled {
+    color: #888;
+    background-color: #333;
+    cursor: default;
+}
+
+.new-button[hidden] {
+    display: none;
+}
+
+.confirm-dialog-message {
+    margin: -8px 0 0;
+    color: #ccc;
+    overflow-wrap: anywhere;
 }
 
 .workspace-search {
@@ -454,6 +486,8 @@ html.panel-open .breadcrumb-bar {
 .workspace-search-controls {
     display: flex;
     flex: 0 0 284px;
+    /* Stays on the right when the breadcrumb bar, which normally fills the space before it, is hidden */
+    margin-left: auto;
     align-items: center;
     gap: 8px;
     min-width: 0;
@@ -793,6 +827,10 @@ html.panel-open .breadcrumb-bar {
     background-color: #242424;
 }
 
+.file-row.trash-row:hover {
+    cursor: default;
+}
+
 .file-row:focus-visible {
     outline: 2px solid #048acd;
     outline-offset: -2px;
@@ -837,12 +875,13 @@ html.panel-open .breadcrumb-bar {
     justify-content: flex-start;
 }
 
-.file-row-actions-option.is-destructive {
+/* Actions that remove something or end the session, in any menu */
+.new-menu-option.is-destructive {
     color: #ff4d4f;
 }
 
-.file-row-actions-option.is-destructive:hover,
-.file-row-actions-option.is-destructive:focus-visible {
+.new-menu-option.is-destructive:hover,
+.new-menu-option.is-destructive:focus-visible {
     color: #ff4d4f;
 }
 
@@ -1207,6 +1246,12 @@ html.panel-open .breadcrumb-bar {
     .breadcrumb-bar {
         grid-area: breadcrumb;
         min-height: 34px;
+    }
+
+    /* Without breadcrumbs (in the trash) the second row is empty, so drop its gap */
+    .workspace-toolbar:has(> .breadcrumb-bar[hidden]) {
+        row-gap: 0;
+        padding-bottom: 8px;
     }
 }
 

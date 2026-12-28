@@ -24,6 +24,10 @@ import io.github.elnour02.cloudstorage.session.SessionService;
 
 public class RequestHandler {
 
+    private interface ThumbnailSource {
+        FileService.Thumbnail create() throws IOException, SQLException;
+    }
+
     private final Config config;
     private final ResponseService responseServ;
     private final AuthService authServ;
@@ -85,106 +89,21 @@ public class RequestHandler {
             
             if (requestMethod.equalsIgnoreCase("GET"))
                 handleGet(os, path, request);
+
             else if (requestMethod.equalsIgnoreCase("POST"))
                 handlePost(is, os, path, contentLength, request);
+
+            else if (requestMethod.equalsIgnoreCase("PATCH"))
+                handlePatch(is, os, path, contentLength, request);
+
+            else if (requestMethod.equalsIgnoreCase("DELETE"))
+                handleDelete(os, path, request);
+            
+            else
+                responseServ.sendTextResponse(os, "405 Method Not Allowed", "Method Not Allowed", "text/plain");
         }
         catch (IOException e) {
             System.err.println("Handle request error: " + e);
-        }
-    }
-
-    // Reads byte by byte because a buffered reader would consume part of the request body.
-    // CR is dropped, so both CRLF and bare LF line endings work
-    private String readHttpLine(InputStream is) throws IOException {
-        ByteArrayOutputStream line = new ByteArrayOutputStream();
-
-        int current;
-        while ((current = is.read()) != -1) {
-            if (current == '\n')
-                break;
-
-            if (current != '\r')
-                line.write(current);
-        }
-
-        if (current == -1 && line.size() == 0)
-            return null;
-
-        return line.toString(StandardCharsets.UTF_8);
-    }
-
-    private String getCookieValue(ArrayList<String> request) {
-        for (String line : request) {
-            if (line == null) 
-                continue;
-            
-            if (line.regionMatches(true, 0, "Cookie:", 0, 7)) {
-
-                String cookies = line.substring(7).trim();
-
-                for (String cookie : cookies.split(";")) {
-                    String[] parts = cookie.trim().split("=", 2);
-
-                    if (parts.length == 2 && parts[0].trim().equals("SESSION_ID"))
-                        return parts[1].trim();
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private Long parseFolderId(String value) {
-        try {
-            long folderId = Long.parseLong(value);
-            return folderId > 0 ? folderId : null;
-        }
-        catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private Long parseIdFromPath(String path, String suffix) {
-        String prefix = "/api/files/";
-        if (!path.startsWith(prefix))
-            return null;
-
-        String idPath = path.substring(prefix.length());
-        if (suffix == null) {
-            if (idPath.isEmpty() || idPath.indexOf('/') >= 0)
-                return null;
-        }
-        else {
-            if (!idPath.endsWith(suffix))
-                return null;
-            idPath = idPath.substring(0, idPath.length() - suffix.length());
-        }
-        return parseFolderId(idPath);
-    }
-
-    private String getHeaderValue(ArrayList<String> request, String name) {
-        String prefix = name + ":";
-        for (String line : request) {
-            if (line.regionMatches(true, 0, prefix, 0, prefix.length()))
-                return line.substring(prefix.length()).trim();
-        }
-        return null;
-    }
-
-    // Client-sent modification time in epoch milliseconds. Returns null (use server time) when the
-    // header is missing, invalid or in the future
-    private Instant parseUploadModifiedAt(String value) {
-        if (value == null || value.isBlank())
-            return null;
-        try {
-            long epochMillis = Long.parseLong(value.trim());
-            if (epochMillis <= 0)
-                return null;
-            Instant modifiedAt = Instant.ofEpochMilli(epochMillis);
-            return modifiedAt.isAfter(Instant.now()) ? null : modifiedAt;
-        }
-        catch (NumberFormatException | java.time.DateTimeException e) {
-            return null;
         }
     }
 
@@ -204,19 +123,19 @@ public class RequestHandler {
             responseServ.sendRedirect(os, "/files");
         }
         
-        else if ((path.equals("/files") || path.startsWith("/files/")) && !validSession) {
+        else if (isFilesPagePath(path) && !validSession) {
             responseServ.sendRedirect(os, "/");
         }
 
-        else if (path.equals("/files/")) {
-            responseServ.sendRedirect(os, "/files");
+        else if (path.equals("/files/") || path.equals("/trash/") || path.equals("/shared/")) {
+            responseServ.sendRedirect(os, path.substring(0, path.length() - 1));
         }
 
         else if ((path.equals("/preview") || path.startsWith("/preview/")) && !validSession) {
             responseServ.sendRedirect(os, "/");
         }
         
-        else if (path.equals("/") || path.equals("/files") || path.startsWith("/files/")) {
+        else if (path.equals("/") || isFilesPagePath(path)) {
             if (validSession) 
                 responseServ.sendFile(os, "templates/files.html", "text/html");
             else
@@ -271,27 +190,7 @@ public class RequestHandler {
                     return;
                 }
 
-                FileService.Thumbnail thumbnail;
-                try {
-                    thumbnail = fileServ.createThumbnail(username, fileId);
-                }
-                catch (java.io.IOException | java.sql.SQLException e) {
-                    System.err.println("Create thumbnail error: " + e);
-                    responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create thumbnail", "text/plain");
-                    return;
-                }
-
-                if (thumbnail == null) {
-                    responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
-                    return;
-                }
-
-                try (thumbnail) {
-                    responseServ.sendInlineResponse(os, thumbnail.path(), "thumbnail.jpg", "image/jpeg");
-                }
-                catch (java.io.IOException e) {
-                    System.err.println("Clean up thumbnail error: " + e);
-                }
+                sendThumbnail(os, () -> fileServ.createThumbnail(username, fileId));
                 return;
             }
 
@@ -408,6 +307,47 @@ public class RequestHandler {
             }
         }
 
+        else if (path.startsWith("/api/trash/") && path.endsWith("/thumbnail")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            Long fileId = parseIdFromPath(path, "/api/trash/", "/thumbnail");
+            if (fileId == null) {
+                responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
+                return;
+            }
+
+            String username;
+            try {
+                username = sessionServ.getUsername(getCookieValue(request));
+            }
+            catch (SQLException e) {
+                System.err.println("Get username from session error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to get username", "text/plain");
+                return;
+            }
+
+            sendThumbnail(os, () -> fileServ.createTrashThumbnail(username, fileId));
+        }
+
+        else if (path.equals("/api/trash")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+                responseServ.sendTextResponse(os, "200 OK", Jsoner.serialize(fileServ.getTrash(username)), "application/json");
+            }
+            catch (SQLException e) {
+                System.err.println("Load trash error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load trash", "text/plain");
+            }
+        }
+
         // Static files come from an explicit allowlist rather than mapping the path to the classpath,
         // so path traversal is impossible
         else if (path.equals("/static/login.css"))
@@ -487,27 +427,9 @@ public class RequestHandler {
         JsonObject jsonObject = null;
         // Uploads stream their body to disk; every other POST carries a JSON body that is read here in full
         if (!path.equals("/api/files/upload") && !path.endsWith("/upload")) {
-            byte[] payloadBytes = is.readNBytes(contentLength);
-            if (payloadBytes.length != contentLength) {
-                responseServ.sendTextResponse(os, "400 Bad Request", "Incomplete request body", "text/plain");
+            jsonObject = readJsonBody(is, os, contentLength);
+            if (jsonObject == null)
                 return;
-            }
-
-            String payload = new String(payloadBytes, StandardCharsets.UTF_8);
-            Object parsedPayload;
-            try {
-                parsedPayload = Jsoner.deserialize(payload);
-            }
-            catch (JsonException e) {
-                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
-                return;
-            }
-
-            if (!(parsedPayload instanceof JsonObject parsedObject)) {
-                responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
-                return;
-            }
-            jsonObject = parsedObject;
         }
 
         boolean validSession;
@@ -632,33 +554,27 @@ public class RequestHandler {
             }
         }
 
-        else if (path.startsWith("/api/files/") && path.endsWith("/rename")) {
+        else if (path.startsWith("/api/trash/") && path.endsWith("/restore")) {
             if (!validSession) {
                 responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
                 return;
             }
 
-            Long fileId = parseIdFromPath(path, "/rename");
+            Long fileId = parseIdFromPath(path, "/api/trash/", "/restore");
             if (fileId == null) {
-                responseServ.sendTextResponse(os, "404 Not Found", "File or folder not found", "text/plain");
+                responseServ.sendTextResponse(os, "404 Not Found", "Item not found in trash", "text/plain");
                 return;
             }
 
             try {
                 String username = sessionServ.getUsername(getCookieValue(request));
-                String name = jsonObject.get("name") instanceof String value ? value : null;
-                FileService.RenameResult result = fileServ.renameItem(username, fileId, name);
-                switch (result) {
-                    case RENAMED:
-                        responseServ.sendTextResponse(os, "200 OK", "Renamed", "text/plain");
+                switch (fileServ.restoreItem(username, fileId)) {
+                    case RESTORED:
+                        responseServ.sendTextResponse(os, "200 OK", "Restored", "text/plain");
                         break;
 
-                    case INVALID_NAME:
-                        responseServ.sendTextResponse(os, "400 Bad Request", "Invalid file or folder name", "text/plain");
-                        break;
-
-                    case FILE_NOT_FOUND:
-                        responseServ.sendTextResponse(os, "404 Not Found", "File or folder not found", "text/plain");
+                    case NOT_FOUND:
+                        responseServ.sendTextResponse(os, "404 Not Found", "Item not found in trash", "text/plain");
                         break;
 
                     case ALREADY_EXISTS:
@@ -667,8 +583,8 @@ public class RequestHandler {
                 }
             }
             catch (SQLException e) {
-                System.err.println("Rename file or folder error: " + e);
-                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to rename file or folder", "text/plain");
+                System.err.println("Restore from trash error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to restore item", "text/plain");
             }
         }
 
@@ -745,6 +661,296 @@ public class RequestHandler {
         
         else
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
+    }
+
+    void handlePatch(InputStream is, OutputStream os, String path, int contentLength, ArrayList<String> request) throws IOException {
+        if (contentLength < 0) {
+            responseServ.sendTextResponse(os, "400 Bad Request", "Invalid content length", "text/plain");
+            return;
+        }
+
+        JsonObject jsonObject = readJsonBody(is, os, contentLength);
+        if (jsonObject == null)
+            return;
+
+        boolean validSession;
+        try {
+            validSession = sessionServ.validateSession(getCookieValue(request));
+        }
+        catch (SQLException e) {
+            System.err.println("Load session error: " + e);
+            responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load session", "text/plain");
+            return;
+        }
+
+        if (path.startsWith("/api/files/")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            Long fileId = parseIdFromPath(path, null);
+            if (fileId == null) {
+                responseServ.sendTextResponse(os, "404 Not Found", "File or folder not found", "text/plain");
+                return;
+            }
+
+            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+                String name = jsonObject.get("name") instanceof String value ? value : null;
+                FileService.RenameResult result = fileServ.renameItem(username, fileId, name);
+                switch (result) {
+                    case RENAMED:
+                        responseServ.sendTextResponse(os, "200 OK", "Renamed", "text/plain");
+                        break;
+
+                    case INVALID_NAME:
+                        responseServ.sendTextResponse(os, "400 Bad Request", "Invalid file or folder name", "text/plain");
+                        break;
+
+                    case FILE_NOT_FOUND:
+                        responseServ.sendTextResponse(os, "404 Not Found", "File or folder not found", "text/plain");
+                        break;
+
+                    case ALREADY_EXISTS:
+                        responseServ.sendTextResponse(os, "409 Conflict", "A file or folder with that name already exists", "text/plain");
+                        break;
+                }
+            }
+            catch (SQLException e) {
+                System.err.println("Rename file or folder error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to rename file or folder", "text/plain");
+            }
+        }
+
+        else
+            responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
+    }
+
+    void handleDelete(OutputStream os, String path, ArrayList<String> request) {
+        boolean validSession;
+        try {
+            validSession = sessionServ.validateSession(getCookieValue(request));
+        }
+        catch (SQLException e) {
+            System.err.println("Load session error: " + e);
+            responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to load session", "text/plain");
+            return;
+        }
+
+        if (path.startsWith("/api/files/")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            Long fileId = parseIdFromPath(path, null);
+            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+                if (fileId != null && fileServ.trashItem(username, fileId))
+                    responseServ.sendTextResponse(os, "200 OK", "Moved to trash", "text/plain");
+                else
+                    responseServ.sendTextResponse(os, "404 Not Found", "File or folder not found", "text/plain");
+            }
+            catch (SQLException e) {
+                System.err.println("Move to trash error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to move to trash", "text/plain");
+            }
+        }
+
+        else if (path.equals("/api/trash")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+                fileServ.emptyTrash(username);
+                responseServ.sendTextResponse(os, "200 OK", "Trash emptied", "text/plain");
+            }
+            catch (SQLException e) {
+                System.err.println("Empty trash error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to empty trash", "text/plain");
+            }
+        }
+
+        else if (path.startsWith("/api/trash/")) {
+            if (!validSession) {
+                responseServ.sendTextResponse(os, "401 Unauthorized", "Unauthorized", "text/plain");
+                return;
+            }
+
+            Long fileId = parseIdFromPath(path, "/api/trash/", null);
+            try {
+                String username = sessionServ.getUsername(getCookieValue(request));
+                if (fileId != null && fileServ.deleteFromTrash(username, fileId))
+                    responseServ.sendTextResponse(os, "200 OK", "Deleted permanently", "text/plain");
+                else
+                    responseServ.sendTextResponse(os, "404 Not Found", "Item not found in trash", "text/plain");
+            }
+            catch (SQLException e) {
+                System.err.println("Delete from trash error: " + e);
+                responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to delete item", "text/plain");
+            }
+        }
+
+        else
+            responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
+    }
+
+    // Reads byte by byte because a buffered reader would consume part of the request body.
+    // CR is dropped, so both CRLF and bare LF line endings work
+    private String readHttpLine(InputStream is) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+
+        int current;
+        while ((current = is.read()) != -1) {
+            if (current == '\n')
+                break;
+
+            if (current != '\r')
+                line.write(current);
+        }
+
+        if (current == -1 && line.size() == 0)
+            return null;
+
+        return line.toString(StandardCharsets.UTF_8);
+    }
+
+    private String getCookieValue(ArrayList<String> request) {
+        for (String line : request) {
+            if (line == null) 
+                continue;
+            
+            if (line.regionMatches(true, 0, "Cookie:", 0, 7)) {
+
+                String cookies = line.substring(7).trim();
+
+                for (String cookie : cookies.split(";")) {
+                    String[] parts = cookie.trim().split("=", 2);
+
+                    if (parts.length == 2 && parts[0].trim().equals("SESSION_ID"))
+                        return parts[1].trim();
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private Long parseFolderId(String value) {
+        try {
+            long folderId = Long.parseLong(value);
+            return folderId > 0 ? folderId : null;
+        }
+        catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private Long parseIdFromPath(String path, String suffix) {
+        return parseIdFromPath(path, "/api/files/", suffix);
+    }
+
+    private Long parseIdFromPath(String path, String prefix, String suffix) {
+        if (!path.startsWith(prefix))
+            return null;
+
+        String idPath = path.substring(prefix.length());
+        if (suffix == null) {
+            if (idPath.isEmpty() || idPath.indexOf('/') >= 0)
+                return null;
+        }
+        else {
+            if (!idPath.endsWith(suffix))
+                return null;
+            idPath = idPath.substring(0, idPath.length() - suffix.length());
+        }
+        return parseFolderId(idPath);
+    }
+
+    private String getHeaderValue(ArrayList<String> request, String name) {
+        String prefix = name + ":";
+        for (String line : request) {
+            if (line.regionMatches(true, 0, prefix, 0, prefix.length()))
+                return line.substring(prefix.length()).trim();
+        }
+        return null;
+    }
+
+    // Client-sent modification time in epoch milliseconds. Returns null (use server time) when the
+    // header is missing, invalid or in the future
+    private Instant parseUploadModifiedAt(String value) {
+        if (value == null || value.isBlank())
+            return null;
+        try {
+            long epochMillis = Long.parseLong(value.trim());
+            if (epochMillis <= 0)
+                return null;
+            Instant modifiedAt = Instant.ofEpochMilli(epochMillis);
+            return modifiedAt.isAfter(Instant.now()) ? null : modifiedAt;
+        }
+        catch (NumberFormatException | java.time.DateTimeException e) {
+            return null;
+        }
+    }
+
+    // Paths that show the files page: folders under /files, plus the trash and the "Shared with you" section.
+    // The page reads the path to decide which section to show
+    private boolean isFilesPagePath(String path) {
+        return path.equals("/files") || path.startsWith("/files/") || path.equals("/trash") || path.equals("/trash/")
+                || path.equals("/shared") || path.equals("/shared/");
+    }
+
+    // Reads the whole body as a JSON object. On failure it sends a 400 response and returns null
+    private JsonObject readJsonBody(InputStream is, OutputStream os, int contentLength) throws IOException {
+        byte[] payloadBytes = is.readNBytes(contentLength);
+        if (payloadBytes.length != contentLength) {
+            responseServ.sendTextResponse(os, "400 Bad Request", "Incomplete request body", "text/plain");
+            return null;
+        }
+
+        String payload = new String(payloadBytes, StandardCharsets.UTF_8);
+        Object parsedPayload;
+        try {
+            parsedPayload = Jsoner.deserialize(payload);
+        }
+        catch (JsonException e) {
+            responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
+            return null;
+        }
+
+        if (!(parsedPayload instanceof JsonObject parsedObject)) {
+            responseServ.sendTextResponse(os, "400 Bad Request", "Invalid folder request", "text/plain");
+            return null;
+        }
+        return parsedObject;
+    }
+
+    private void sendThumbnail(OutputStream os, ThumbnailSource source) {
+        FileService.Thumbnail thumbnail;
+        try {
+            thumbnail = source.create();
+        }
+        catch (IOException | SQLException e) {
+            System.err.println("Create thumbnail error: " + e);
+            responseServ.sendTextResponse(os, "500 Internal Server Error", "Unable to create thumbnail", "text/plain");
+            return;
+        }
+
+        if (thumbnail == null) {
+            responseServ.sendTextResponse(os, "404 Not Found", "File not found", "text/plain");
+            return;
+        }
+
+        try (thumbnail) {
+            responseServ.sendInlineResponse(os, thumbnail.path(), "thumbnail.jpg", "image/jpeg");
+        }
+        catch (IOException e) {
+            System.err.println("Clean up thumbnail error: " + e);
+        }
     }
 
 }

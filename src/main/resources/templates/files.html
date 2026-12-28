@@ -19,7 +19,7 @@
                     </svg>
                     <span>Account information</span>
                 </button>
-                <button class="new-menu-option user-menu-option" id="logout-button" type="submit" form="logout-form">
+                <button class="new-menu-option user-menu-option is-destructive" id="logout-button" type="submit" form="logout-form">
                     <svg class="new-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M10 17l5-5-5-5m5 5H3m9-9h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"></path>
                     </svg>
@@ -53,6 +53,12 @@
                 </svg>
                 <span>Shared with you</span>
             </button>
+            <button class="side-panel-button trash-button" type="button" data-section="trash" aria-pressed="false">
+                <svg class="side-panel-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 6h18m-2 0-1 14H6L5 6m4 0V4h6v2m-5 4v6m4-6v6"></path>
+                </svg>
+                <span>Trash</span>
+            </button>
         </aside>
 
         <section class="workspace" aria-label="Main content">
@@ -79,6 +85,7 @@
                             <span>Upload files</span>
                         </button>
                     </div>
+                    <button class="new-button empty-trash-button" type="button" hidden>Empty trash</button>
                     <input class="upload-files-input" type="file" multiple hidden>
                     <input class="upload-folder-input" type="file" webkitdirectory directory multiple hidden>
                 </div>
@@ -138,15 +145,15 @@
         </section>
     </main>
 
-    <dialog class="create-folder-dialog" aria-labelledby="create-folder-title">
-        <form class="create-folder-form">
-            <h2 id="create-folder-title">Create new folder</h2>
+    <dialog class="app-dialog name-dialog" aria-labelledby="name-dialog-title">
+        <form class="name-dialog-form">
+            <h2 id="name-dialog-title">Create new folder</h2>
             <label class="folder-name-label" for="folder-name">Folder name</label>
             <input class="folder-name-input" id="folder-name" name="folder-name" type="text" placeholder="Enter folder name" maxlength="255">
             <p class="folder-error-message" role="alert" hidden></p>
-            <div class="create-folder-actions">
+            <div class="dialog-actions">
                 <button class="dialog-cancel-button" type="button">Cancel</button>
-                <button class="dialog-create-button" type="submit">Create</button>
+                <button class="dialog-confirm-button name-dialog-submit" type="submit">Create</button>
             </div>
         </form>
     </dialog>
@@ -159,6 +166,17 @@
         <div class="upload-progress-actions">
             <button class="upload-done-button" type="button" hidden>Done</button>
         </div>
+    </dialog>
+
+    <dialog class="app-dialog confirm-dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+        <form class="confirm-dialog-form" method="dialog">
+            <h2 id="confirm-dialog-title"></h2>
+            <p class="confirm-dialog-message" id="confirm-dialog-message"></p>
+            <div class="dialog-actions">
+                <button class="dialog-cancel-button confirm-dialog-cancel" type="submit" value="cancel">Cancel</button>
+                <button class="dialog-confirm-button dialog-danger-button confirm-dialog-confirm" type="submit" value="confirm"></button>
+            </div>
+        </form>
     </dialog>
 
     <script type="module" src="/static/files.js"></script>

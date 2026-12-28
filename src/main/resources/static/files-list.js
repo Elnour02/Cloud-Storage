@@ -157,7 +157,7 @@ function createFileIcon() {
     return icon;
 }
 
-function createVideoThumbnail(file) {
+function createVideoThumbnail(thumbnailSrc) {
     const wrapper = document.createElement("span");
     wrapper.className = "video-thumbnail-wrapper";
     wrapper.setAttribute("aria-hidden", "true");
@@ -168,7 +168,7 @@ function createVideoThumbnail(file) {
     thumbnail.loading = "lazy";
     thumbnail.decoding = "async";
     thumbnail.draggable = false;
-    thumbnail.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
+    thumbnail.dataset.thumbnailSrc = thumbnailSrc;
 
     thumbnail.addEventListener("load", () => {
         thumbnail.classList.add("thumbnail-loaded");
@@ -196,14 +196,14 @@ function createVideoThumbnail(file) {
     return wrapper;
 }
 
-function createImageThumbnail(file) {
+function createImageThumbnail(thumbnailSrc) {
     const thumbnail = document.createElement("img");
     thumbnail.className = "item-icon image-thumbnail";
     thumbnail.alt = "";
     thumbnail.loading = "lazy";
     thumbnail.decoding = "async";
     thumbnail.draggable = false;
-    thumbnail.dataset.thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
+    thumbnail.dataset.thumbnailSrc = thumbnailSrc;
     thumbnail.addEventListener("load", () => {
         thumbnail.classList.add("thumbnail-loaded");
         finishThumbnailRequest(thumbnail);
@@ -215,66 +215,72 @@ function createImageThumbnail(file) {
     return thumbnail;
 }
 
-function createFileRow(file, currentPathSegments, navigateToPath, openRenameDialog) {
-    const row = document.createElement("div");
-    row.className = "file-row";
-    row.setAttribute("role", "row");
-    row.dataset.fileId = file.id;
-    row.tabIndex = 0;
-    const rowAction = file.isDirectory ? "Open folder" : isPreviewableMimeType(file.mimeType) ? "View file" : "Download file";
-    row.setAttribute("aria-label", `${rowAction} ${file.name}`);
-    const filePath = [...currentPathSegments, { name: file.name, id: file.id }];
-    row.addEventListener("click", (event) => {
-        if (event.target instanceof Element && event.target.closest("button"))
-            return;
-        if (file.isDirectory)
-            navigateToPath(filePath);
-        else
-            openFile(file, currentPathSegments, row);
-    });
-    row.addEventListener("keydown", (event) => {
-        if (event.target !== row)
-            return;
-        if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            if (file.isDirectory)
-                navigateToPath(filePath);
-            else {
-                openFile(file, currentPathSegments, row);
-            }
-        }
-    });
+function createSvgIcon(pathData, classNames) {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    icon.classList.add(...classNames);
+    const iconPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    iconPath.setAttribute("d", pathData);
+    icon.append(iconPath);
+    return icon;
+}
+
+// thumbnailSrc is where an image or video's thumbnail is fetched from; other files get the plain file icon
+function createItemIcon(file, thumbnailSrc) {
+    if (file.isDirectory)
+        return createSvgIcon("M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z", ["item-icon", "folder-icon"]);
+    if (file.mimeType.startsWith("image/"))
+        return createImageThumbnail(thumbnailSrc);
+    if (file.mimeType.startsWith("video/"))
+        return createVideoThumbnail(thumbnailSrc);
+    return createFileIcon();
+}
+
+function createNameCell(file, thumbnailSrc) {
     const nameCell = document.createElement("span");
     nameCell.className = "file-name";
     nameCell.setAttribute("role", "cell");
 
-    let icon;
-    if (file.isDirectory) {
-        icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        icon.setAttribute("viewBox", "0 0 24 24");
-        icon.setAttribute("aria-hidden", "true");
-        icon.classList.add("item-icon", "folder-icon");
-        const iconPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        iconPath.setAttribute(
-            "d",
-            "M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"
-        );
-        icon.append(iconPath);
-    }
-    else if (file.mimeType.startsWith("image/")) {
-        icon = createImageThumbnail(file);
-    }
-    else if (file.mimeType.startsWith("video/")) {
-        icon = createVideoThumbnail(file);
-    }
-    else {
-        icon = createFileIcon();
-    }
-
     const fileName = document.createElement("span");
     fileName.textContent = file.name;
-    nameCell.append(icon, fileName);
+    nameCell.append(createItemIcon(file, thumbnailSrc), fileName);
+    return nameCell;
+}
 
+function createDateCell(dateValue) {
+    const dateCell = document.createElement("span");
+    dateCell.className = "file-detail";
+    dateCell.setAttribute("role", "cell");
+    const date = new Date(dateValue);
+    const isValidDate = !Number.isNaN(date.getTime());
+    const fullDate = isValidDate
+        ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date)
+        : "Unknown";
+    const monthYearDate = isValidDate
+        ? new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" }).format(date)
+        : "Unknown";
+
+    const fullDateLabel = document.createElement("span");
+    fullDateLabel.className = "file-detail-date-full";
+    fullDateLabel.textContent = fullDate;
+    const monthYearLabel = document.createElement("span");
+    monthYearLabel.className = "file-detail-date-month-year";
+    monthYearLabel.textContent = monthYearDate;
+    dateCell.append(fullDateLabel, monthYearLabel);
+    return dateCell;
+}
+
+function createSizeCell(size) {
+    const sizeCell = document.createElement("span");
+    sizeCell.className = "file-detail";
+    sizeCell.setAttribute("role", "cell");
+    sizeCell.textContent = formatFileSize(size);
+    return sizeCell;
+}
+
+// The "..." button and its menu. Each action is { label, icon (SVG path data), destructive, run }
+function createActionsCell(file, actions) {
     const actionsCell = document.createElement("span");
     actionsCell.className = "file-row-action-cell";
     actionsCell.setAttribute("role", "cell");
@@ -304,35 +310,18 @@ function createFileRow(file, currentPathSegments, navigateToPath, openRenameDial
     actionsMenu.setAttribute("popover", "manual");
     actionsMenu.hidden = true;
 
-    const fileActions = [
-            ["Details", "M12 16v-4m0-4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0"],
-            ["Rename", "m16 4 4 4M4 20l4-.8L19.5 7.7a2.1 2.1 0 0 0-3-3L5 16.2 4 20z"],
-            ["Move", "M5 12h14m-6-6 6 6-6 6M5 6v12"],
-            ["Download", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"],
-            ["Delete", "M3 6h18m-2 0-1 14H6L5 6m4 0V4h6v2m-5 4v6m4-6v6"]
-    ];
-    for (const [label, pathData] of fileActions) {
+    for (const action of actions) {
         const option = document.createElement("button");
-        option.className = `new-menu-option file-row-actions-option${label === "Delete" ? " is-destructive" : ""}`;
+        option.className = `new-menu-option file-row-actions-option${action.destructive ? " is-destructive" : ""}`;
         option.type = "button";
-        const optionIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        optionIcon.setAttribute("viewBox", "0 0 24 24");
-        optionIcon.setAttribute("aria-hidden", "true");
-        optionIcon.classList.add("new-menu-icon");
-        const optionIconPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        optionIconPath.setAttribute("d", pathData);
-        optionIcon.append(optionIconPath);
         const optionLabel = document.createElement("span");
-        optionLabel.textContent = label;
-        option.append(optionIcon, optionLabel);
+        optionLabel.textContent = action.label;
+        option.append(createSvgIcon(action.icon, ["new-menu-icon"]), optionLabel);
         option.addEventListener("click", (event) => {
             event.stopPropagation();
             closeFileActionsMenu(actionsMenu);
             actionsButton.focus();
-            if (label === "Download")
-                window.location.assign(`/api/files/${encodeURIComponent(file.id)}/download`);
-            else if (label === "Rename")
-                openRenameDialog(file);
+            action.run?.();
         });
         actionsMenu.append(option);
     }
@@ -376,33 +365,151 @@ function createFileRow(file, currentPathSegments, navigateToPath, openRenameDial
     });
 
     actionsCell.append(actionsButton, actionsMenu);
+    return actionsCell;
+}
 
-    const modifiedCell = document.createElement("span");
-    modifiedCell.className = "file-detail";
-    modifiedCell.setAttribute("role", "cell");
-    const modifiedAt = new Date(file.modifiedAt);
-    const isValidModifiedAt = !Number.isNaN(modifiedAt.getTime());
-    const fullDate = isValidModifiedAt
-        ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(modifiedAt)
-        : "Unknown";
-    const monthYearDate = isValidModifiedAt
-        ? new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" }).format(modifiedAt)
-        : "Unknown";
+// Sends a bodyless request to a trash endpoint. Returns true on success; on a 401 it goes to the sign-in page
+async function sendTrashRequest(method, endpoint) {
+    const response = await fetch(endpoint, method === "POST"
+        ? { method, headers: { "Content-Type": "application/json" }, body: "{}" }
+        : { method });
+    if (response.status === 401) {
+        window.location.href = "/";
+        return false;
+    }
+    if (!response.ok)
+        throw new Error((await response.text()) || `Request failed with status ${response.status}`);
+    return true;
+}
 
-    const fullDateLabel = document.createElement("span");
-    fullDateLabel.className = "file-detail-date-full";
-    fullDateLabel.textContent = fullDate;
-    const monthYearLabel = document.createElement("span");
-    monthYearLabel.className = "file-detail-date-month-year";
-    monthYearLabel.textContent = monthYearDate;
-    modifiedCell.append(fullDateLabel, monthYearLabel);
+const ICON_DETAILS = "M12 16v-4m0-4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0";
+const ICON_RENAME = "m16 4 4 4M4 20l4-.8L19.5 7.7a2.1 2.1 0 0 0-3-3L5 16.2 4 20z";
+const ICON_MOVE = "M5 12h14m-6-6 6 6-6 6M5 6v12";
+const ICON_DOWNLOAD = "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3";
+const ICON_TRASH = "M3 6h18m-2 0-1 14H6L5 6m4 0V4h6v2m-5 4v6m4-6v6";
+const ICON_RESTORE = "M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5";
 
-    const sizeCell = document.createElement("span");
-    sizeCell.className = "file-detail";
-    sizeCell.setAttribute("role", "cell");
-    sizeCell.textContent = formatFileSize(file.size);
+function createFileRow(file, currentPathSegments, navigateToPath, openRenameDialog, handlers) {
+    const row = document.createElement("div");
+    row.className = "file-row";
+    row.setAttribute("role", "row");
+    row.dataset.fileId = file.id;
+    row.tabIndex = 0;
+    const rowAction = file.isDirectory ? "Open folder" : isPreviewableMimeType(file.mimeType) ? "View file" : "Download file";
+    row.setAttribute("aria-label", `${rowAction} ${file.name}`);
+    const filePath = [...currentPathSegments, { name: file.name, id: file.id }];
+    row.addEventListener("click", (event) => {
+        if (event.target instanceof Element && event.target.closest("button"))
+            return;
+        if (file.isDirectory)
+            navigateToPath(filePath);
+        else
+            openFile(file, currentPathSegments, row);
+    });
+    row.addEventListener("keydown", (event) => {
+        if (event.target !== row)
+            return;
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            if (file.isDirectory)
+                navigateToPath(filePath);
+            else {
+                openFile(file, currentPathSegments, row);
+            }
+        }
+    });
 
-    row.append(nameCell, modifiedCell, sizeCell, actionsCell);
+    const actionsCell = createActionsCell(file, [
+        { label: "Details", icon: ICON_DETAILS },
+        { label: "Rename", icon: ICON_RENAME, run: () => openRenameDialog(file) },
+        { label: "Move", icon: ICON_MOVE },
+        { label: "Download", icon: ICON_DOWNLOAD, run: () => window.location.assign(`/api/files/${encodeURIComponent(file.id)}/download`) },
+        {
+            label: "Move to trash",
+            icon: ICON_TRASH,
+            destructive: true,
+            run: async () => {
+                try {
+                    if (await sendTrashRequest("DELETE", `/api/files/${encodeURIComponent(file.id)}`))
+                        handlers.onItemsChanged();
+                }
+                catch (error) {
+                    console.error("Unable to move to trash:", error);
+                    handlers.showError(`Unable to move "${file.name}" to the trash`);
+                    handlers.onItemsChanged();
+                }
+            }
+        }
+    ]);
+
+    const thumbnailSrc = `/api/files/${encodeURIComponent(file.id)}/thumbnail`;
+    row.append(createNameCell(file, thumbnailSrc), createDateCell(file.modifiedAt), createSizeCell(file.size), actionsCell);
+    return row;
+}
+
+function getDaysLeft(expiresAt) {
+    const expires = new Date(expiresAt).getTime();
+    if (Number.isNaN(expires))
+        return null;
+    return Math.max(0, Math.ceil((expires - Date.now()) / (24 * 60 * 60 * 1000)));
+}
+
+// A trashed item cannot be opened: it can only be restored or deleted permanently
+function createTrashRow(file, handlers) {
+    const row = document.createElement("div");
+    row.className = "file-row trash-row";
+    row.setAttribute("role", "row");
+    row.dataset.fileId = file.id;
+
+    const daysLeft = getDaysLeft(file.expiresAt);
+    const expiryText = daysLeft === null
+        ? ""
+        : daysLeft === 0
+            ? "Deleted permanently today"
+            : `Deleted permanently in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`;
+    row.setAttribute("aria-label", `${file.name}${expiryText ? `, ${expiryText.toLowerCase()}` : ""}`);
+    if (expiryText)
+        row.title = expiryText;
+
+    const restore = async () => {
+        try {
+            if (await sendTrashRequest("POST", `/api/trash/${encodeURIComponent(file.id)}/restore`))
+                handlers.onItemsChanged();
+        }
+        catch (error) {
+            console.error("Unable to restore item:", error);
+            handlers.showError(`Unable to restore "${file.name}"`);
+            handlers.onItemsChanged();
+        }
+    };
+
+    const deletePermanently = async () => {
+        const confirmed = await handlers.confirm({
+            title: "Delete permanently?",
+            message: `"${file.name}"${file.isDirectory ? " and everything in it" : ""} will be deleted permanently. This cannot be undone.`,
+            confirmLabel: "Delete permanently"
+        });
+        if (!confirmed)
+            return;
+        try {
+            if (await sendTrashRequest("DELETE", `/api/trash/${encodeURIComponent(file.id)}`))
+                handlers.onItemsChanged();
+        }
+        catch (error) {
+            console.error("Unable to delete item permanently:", error);
+            handlers.showError(`Unable to delete "${file.name}"`);
+            handlers.onItemsChanged();
+        }
+    };
+
+    const actionsCell = createActionsCell(file, [
+        { label: "Restore", icon: ICON_RESTORE, run: restore },
+        { label: "Delete permanently", icon: ICON_TRASH, destructive: true, run: deletePermanently }
+    ]);
+
+    // Trashed files cannot be opened, so the thumbnail is what tells the user what an image or video is
+    const thumbnailSrc = `/api/trash/${encodeURIComponent(file.id)}/thumbnail`;
+    row.append(createNameCell(file, thumbnailSrc), createDateCell(file.trashedAt), createSizeCell(file.size), actionsCell);
     return row;
 }
 
@@ -486,7 +593,40 @@ function restorePreviewReturnPosition(fileListBody, browserPath) {
     }
 }
 
-export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath, openRenameDialog, getFileSort) {
+// Folders first, then by the chosen column; dateKey is the field the date column shows
+function sortItems(items, sort, dateKey) {
+    if (!sort?.column || !sort?.direction)
+        return;
+    items.sort((left, right) => {
+        if (left.isDirectory !== right.isDirectory)
+            return left.isDirectory ? -1 : 1;
+
+        let comparison = 0;
+        if (sort.column === "size")
+            comparison = left.size - right.size;
+        else if (sort.column === "modified")
+            comparison = new Date(left[dateKey]).getTime() - new Date(right[dateKey]).getTime();
+        else
+            comparison = left.name.localeCompare(right.name, undefined, { sensitivity: "base", numeric: true });
+
+        if (comparison === 0)
+            comparison = left.name.localeCompare(right.name, undefined, { sensitivity: "base", numeric: true });
+        return sort.direction === "desc" ? -comparison : comparison;
+    });
+}
+
+function isValidListItem(file) {
+    return typeof file.name === "string" &&
+        typeof file.id === "string" &&
+        /^[1-9]\d*$/.test(file.id) &&
+        typeof file.size === "number" &&
+        typeof file.isDirectory === "boolean" &&
+        (file.isDirectory || typeof file.mimeType === "string") &&
+        typeof file.modifiedAt === "string";
+}
+
+// handlers: { onItemsChanged, showError, confirm } (see files.js)
+export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathSegments, navigateToPath, openRenameDialog, getFileSort, handlers) {
     disconnectThumbnailObserver(fileListBody);
     fileListRequestController?.abort();
     fileListRequestController = new AbortController();
@@ -512,39 +652,12 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
         if (getCurrentSection() !== "all-files" || getBrowserPath(getCurrentPathSegments()) !== requestedBrowserPath)
             return;
 
-        const sort = getFileSort?.();
-        if (sort?.column && sort?.direction) {
-            files.sort((left, right) => {
-                if (left.isDirectory !== right.isDirectory)
-                    return left.isDirectory ? -1 : 1;
-
-                let comparison = 0;
-                if (sort.column === "size")
-                    comparison = left.size - right.size;
-                else if (sort.column === "modified")
-                    comparison = new Date(left.modifiedAt).getTime() - new Date(right.modifiedAt).getTime();
-                else
-                    comparison = left.name.localeCompare(right.name, undefined, { sensitivity: "base", numeric: true });
-
-                if (comparison === 0)
-                    comparison = left.name.localeCompare(right.name, undefined, { sensitivity: "base", numeric: true });
-                return sort.direction === "desc" ? -comparison : comparison;
-            });
-        }
+        sortItems(files, getFileSort?.(), "modifiedAt");
 
         const rows = files.map((file) => {
-            if (
-                typeof file.name !== "string" ||
-                typeof file.id !== "string" ||
-                !/^[1-9]\d*$/.test(file.id) ||
-                typeof file.size !== "number" ||
-                typeof file.isDirectory !== "boolean" ||
-                (!file.isDirectory && typeof file.mimeType !== "string") ||
-                typeof file.modifiedAt !== "string"
-            ) {
+            if (!isValidListItem(file))
                 throw new Error("The file list response contained an invalid item");
-            }
-            return createFileRow(file, requestedPathSegments, navigateToPath, openRenameDialog);
+            return createFileRow(file, requestedPathSegments, navigateToPath, openRenameDialog, handlers);
         });
 
         fileListBody.replaceChildren();
@@ -567,6 +680,61 @@ export async function loadFiles(fileListBody, getCurrentSection, getCurrentPathS
 
         console.error("Unable to load user files:", error);
         showFileListMessage(fileListBody, "Unable to load files\nPlease try again later");
+    }
+    finally {
+        if (fileListRequestController === requestController)
+            fileListRequestController = null;
+    }
+}
+
+export async function loadTrash(fileListBody, getCurrentSection, getFileSort, handlers) {
+    disconnectThumbnailObserver(fileListBody);
+    fileListRequestController?.abort();
+    fileListRequestController = new AbortController();
+    const requestController = fileListRequestController;
+    showFileListMessage(fileListBody, "");
+    try {
+        const response = await fetch("/api/trash", { signal: requestController.signal });
+        if (response.status === 401) {
+            window.location.href = "/";
+            return;
+        }
+        if (!response.ok)
+            throw new Error(`Trash request failed with status ${response.status}`);
+
+        const items = await response.json();
+        if (!Array.isArray(items))
+            throw new Error("The trash response was not an array");
+
+        if (getCurrentSection() !== "trash")
+            return;
+
+        handlers.onTrashLoaded?.(items.length);
+
+        if (items.length === 0) {
+            showFileListMessage(fileListBody, "The trash is empty\nDeleted files and folders stay here for 30 days");
+            return;
+        }
+
+        sortItems(items, getFileSort?.(), "trashedAt");
+        const rows = items.map((item) => {
+            if (!isValidListItem(item) || typeof item.trashedAt !== "string" || typeof item.expiresAt !== "string")
+                throw new Error("The trash response contained an invalid item");
+            return createTrashRow(item, handlers);
+        });
+
+        fileListBody.replaceChildren(...rows, createDirectorySummary(items));
+        observeVisibleThumbnails(fileListBody);
+    }
+    catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError")
+            return;
+        if (getCurrentSection() !== "trash")
+            return;
+
+        console.error("Unable to load trash:", error);
+        handlers.onTrashLoaded?.(0);
+        showFileListMessage(fileListBody, "Unable to load the trash\nPlease try again later");
     }
     finally {
         if (fileListRequestController === requestController)

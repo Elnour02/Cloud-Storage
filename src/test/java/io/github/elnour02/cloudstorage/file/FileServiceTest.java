@@ -370,6 +370,32 @@ class FileServiceTest {
     }
 
     @Test
+    void createTrashThumbnailUsesTrashedFileAndSharesCache(@TempDir Path tempDir) throws Exception {
+        String key = "550e8400-e29b-41d4-a716-446655440004.jpg";
+        Files.writeString(tempDir.resolve(key), "image");
+        AtomicInteger generationCount = new AtomicInteger();
+        FileService service = new FileService(fileRepository, userRepository, config) {
+            @Override
+            void generateVideoThumbnail(Path source, Path destination) throws IOException {
+                Files.write(destination, new byte[] { 9 });
+                generationCount.incrementAndGet();
+            }
+        };
+        when(config.getStoragePath()).thenReturn(tempDir);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getTrashedFile(42L, 30L)).thenReturn(new DownloadEntry("beach.jpg", key, "image/jpeg", false));
+        when(fileRepository.getTrashedFile(42L, 31L)).thenReturn(new DownloadEntry("notes.pdf", "notes.pdf", "application/pdf", false));
+        when(fileRepository.getTrashedFile(42L, 32L)).thenReturn(null);
+
+        assertEquals(tempDir.resolve(".thumbnails/30.jpg"), service.createTrashThumbnail("alice", 30L).path());
+        assertEquals(tempDir.resolve(".thumbnails/30.jpg"), service.createTrashThumbnail("alice", 30L).path());
+        assertNull(service.createTrashThumbnail("alice", 31L));
+        assertNull(service.createTrashThumbnail("alice", 32L));
+        assertEquals(1, generationCount.get());
+        verify(fileRepository, never()).getDownloadTree(anyLong(), anyLong());
+    }
+
+    @Test
     void createVideoThumbnailCachesGeneratedThumbnailAndRejectsNonVideo(@TempDir Path tempDir) throws Exception {
         String key = "550e8400-e29b-41d4-a716-446655440003.mp4";
         Path videoPath = Files.writeString(tempDir.resolve(key), "video");
@@ -539,6 +565,80 @@ class FileServiceTest {
         assertFalse(Files.exists(staleThumbnail));
         assertTrue(Files.exists(currentThumbnail));
         assertTrue(Files.exists(unrelatedFile));
+    }
+
+    @Test
+    void getTrashAddsDeletionAndExpiryDates() throws Exception {
+        OffsetDateTime modified = OffsetDateTime.parse("2026-01-02T03:04:05Z");
+        OffsetDateTime trashed = OffsetDateTime.parse("2026-02-01T00:00:00Z");
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.getTrash(42L)).thenReturn(List.of(
+                new FileRepository.TrashedItem(new File(11, "notes.txt", 12, "not a mime", false, modified), trashed)));
+
+        List<Map<String, Object>> trash = fileService.getTrash("alice");
+
+        assertEquals(1, trash.size());
+        assertEquals("11", trash.get(0).get("id"));
+        assertEquals("application/octet-stream", trash.get(0).get("mimeType"));
+        assertEquals("2026-02-01T00:00Z", trash.get(0).get("trashedAt"));
+        assertEquals("2026-03-03T00:00Z", trash.get(0).get("expiresAt"));
+    }
+
+    @Test
+    void deleteFromTrashRemovesStoredFileAndThumbnail(@TempDir Path storage) throws Exception {
+        String storageKey = UUID.randomUUID() + ".txt";
+        Path storedFile = Files.writeString(storage.resolve(storageKey), "data");
+        Path thumbnail = Files.createDirectories(storage.resolve(".thumbnails")).resolve("11.jpg");
+        Files.writeString(thumbnail, "jpg");
+        Path unrelated = Files.writeString(storage.resolve("keep.txt"), "keep");
+        when(config.getStoragePath()).thenReturn(storage);
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.purgeTrash(42L, 9L, null)).thenReturn(new FileRepository.PurgeResult(1, List.of(
+                new FileRepository.PurgedFile(11, storageKey),
+                new FileRepository.PurgedFile(12, "../keep.txt"))));
+
+        assertTrue(fileService.deleteFromTrash("alice", 9L));
+
+        assertFalse(Files.exists(storedFile));
+        assertFalse(Files.exists(thumbnail));
+        assertTrue(Files.exists(unrelated));
+    }
+
+    @Test
+    void deleteFromTrashReturnsFalseWhenNothingWasPurged() throws Exception {
+        when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
+        when(fileRepository.purgeTrash(42L, 9L, null)).thenReturn(new FileRepository.PurgeResult(0, List.of()));
+
+        assertFalse(fileService.deleteFromTrash("alice", 9L));
+    }
+
+    @Test
+    void purgeExpiredTrashPurgesEachUserBeforeRetentionCutoff(@TempDir Path storage) throws Exception {
+        when(config.getStoragePath()).thenReturn(storage);
+        when(fileRepository.getUserIdsWithTrashBefore(any())).thenReturn(List.of(1L, 2L));
+        when(fileRepository.purgeTrash(eq(1L), isNull(), any())).thenReturn(new FileRepository.PurgeResult(2, List.of()));
+        when(fileRepository.purgeTrash(eq(2L), isNull(), any())).thenReturn(new FileRepository.PurgeResult(1, List.of()));
+        Instant before = Instant.now().minus(FileService.TRASH_RETENTION);
+
+        assertEquals(3, fileService.purgeExpiredTrash());
+
+        ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
+        verify(fileRepository).getUserIdsWithTrashBefore(cutoff.capture());
+        assertFalse(cutoff.getValue().isBefore(before));
+        assertTrue(cutoff.getValue().isBefore(Instant.now().minus(FileService.TRASH_RETENTION).plusSeconds(1)));
+    }
+
+    @Test
+    void restoredNamesKeepExtensionAndFitLimit() {
+        assertEquals("report.pdf", FileRepository.getRestoredName("report.pdf", false, 0));
+        assertEquals("report (1).pdf", FileRepository.getRestoredName("report.pdf", false, 1));
+        assertEquals("archive.tar (2).gz", FileRepository.getRestoredName("archive.tar.gz", false, 2));
+        assertEquals("photos.2024 (1)", FileRepository.getRestoredName("photos.2024", true, 1));
+        assertEquals(".env (1)", FileRepository.getRestoredName(".env", false, 1));
+        String longName = "a".repeat(255);
+        String restored = FileRepository.getRestoredName(longName, true, 12);
+        assertEquals(255, restored.length());
+        assertTrue(restored.endsWith(" (12)"));
     }
 
     // Minimal JPEG: SOI, APP1 Exif segment (big-endian TIFF with IFD0 -> Exif SubIFD holding

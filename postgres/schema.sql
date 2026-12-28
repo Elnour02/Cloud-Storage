@@ -12,7 +12,6 @@ CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
     username VARCHAR(20) NOT NULL UNIQUE,
     password_hash VARCHAR(96) NOT NULL,
-    storage_used BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -27,6 +26,8 @@ CREATE TABLE files (
     is_directory BOOLEAN NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     modified_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    trashed_at TIMESTAMPTZ,
+    trash_root_id BIGINT,
 
     CONSTRAINT fk_files_parent
         FOREIGN KEY (parent_id)
@@ -38,11 +39,22 @@ CREATE TABLE files (
         REFERENCES users(id)
         ON DELETE CASCADE,
 
+    CONSTRAINT fk_files_trash_root
+        FOREIGN KEY (trash_root_id)
+        REFERENCES files(id)
+        ON DELETE CASCADE,
+
     CONSTRAINT check_file_size
         CHECK (size >= 0),
 
     CONSTRAINT check_root_is_directory
-        CHECK (parent_id IS NOT NULL OR is_directory = TRUE)
+        CHECK (parent_id IS NOT NULL OR is_directory = TRUE),
+
+    CONSTRAINT check_trash_columns
+        CHECK ((trashed_at IS NULL) = (trash_root_id IS NULL)),
+
+    CONSTRAINT check_root_not_trashed
+        CHECK (parent_id IS NOT NULL OR trashed_at IS NULL)
 );
 
 CREATE TABLE permissions (
@@ -96,7 +108,7 @@ RETURNS TABLE (
                is_directory,
                ARRAY[id] AS visited_ids
         FROM files
-        WHERE id = p_file_id AND owner_id = p_owner_id
+        WHERE id = p_file_id AND owner_id = p_owner_id AND trashed_at IS NULL
 
         UNION ALL
 
@@ -109,6 +121,7 @@ RETURNS TABLE (
         FROM files child
         JOIN file_tree ON child.parent_id = file_tree.id AND child.owner_id = p_owner_id
         WHERE file_tree.is_directory = TRUE
+          AND child.trashed_at IS NULL
           AND NOT child.id = ANY(file_tree.visited_ids)
     )
     SELECT file_tree.relative_path,
@@ -125,10 +138,7 @@ DECLARE
     ancestor_folder RECORD;
     folder_count INTEGER := 0;
 BEGIN
-    IF p_size < 0 THEN
-        RAISE EXCEPTION 'File size cannot be negative';
-    END IF;
-
+    -- p_size is negative when an item is moved to the trash; check_file_size stops a size going below zero
     FOR ancestor_folder IN
         WITH RECURSIVE folder_ancestors(id, parent_id) AS (
             SELECT id, parent_id
@@ -240,10 +250,18 @@ CREATE UNIQUE INDEX unique_root_directory_per_owner ON files (owner_id)
 
 CREATE INDEX idx_files_parent_owner_listing ON files (parent_id, owner_id, is_directory DESC, name);
 
+-- Trashed items do not hold on to their names, so a new item can reuse the name of a trashed one
 CREATE UNIQUE INDEX unique_directory_name_per_parent
     ON files (parent_id, name)
-    WHERE parent_id IS NOT NULL AND is_directory = TRUE;
+    WHERE parent_id IS NOT NULL AND is_directory = TRUE AND trashed_at IS NULL;
 
 CREATE UNIQUE INDEX unique_file_name_per_parent
     ON files (parent_id, name)
-    WHERE parent_id IS NOT NULL AND is_directory = FALSE;
+    WHERE parent_id IS NOT NULL AND is_directory = FALSE AND trashed_at IS NULL;
+
+-- The trash listing and the daily purge look up only the items users deleted themselves
+CREATE INDEX idx_files_trash_roots ON files (owner_id, trashed_at)
+    WHERE trash_root_id = id;
+
+CREATE INDEX idx_files_trash_root_id ON files (trash_root_id)
+    WHERE trash_root_id IS NOT NULL;

@@ -56,7 +56,6 @@ public class UserRepository {
                             resultSet.getLong("id"),
                             resultSet.getString("username"),
                             resultSet.getString("password_hash"),
-                            resultSet.getLong("storage_used"),
                             resultSet.getObject("created_at", OffsetDateTime.class)
                     );
                 }

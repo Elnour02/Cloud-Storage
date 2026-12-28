@@ -47,7 +47,7 @@ public class Main {
         Server server = new Server(config, requestHandler);
 
         // Daily housekeeping: each task runs once at startup and then every 24 hours
-        ScheduledExecutorService cleanupExecutor = Executors.newScheduledThreadPool(3);
+        ScheduledExecutorService cleanupExecutor = Executors.newScheduledThreadPool(4);
 
         cleanupExecutor.scheduleWithFixedDelay(() -> {
             try {
@@ -78,6 +78,16 @@ public class Main {
             }
             catch (IOException e) {
                 System.err.println("Expired thumbnail cleanup error: " + e);
+            }
+        }, 0, 1, TimeUnit.DAYS);
+
+        cleanupExecutor.scheduleWithFixedDelay(() -> {
+            try {
+                int purgedItems = fileService.purgeExpiredTrash();
+                System.out.println("Expired trash cleanup complete; permanently deleted " + purgedItems + " item(s)");
+            }
+            catch (SQLException e) {
+                System.err.println("Expired trash cleanup error: " + e);
             }
         }, 0, 1, TimeUnit.DAYS);
 

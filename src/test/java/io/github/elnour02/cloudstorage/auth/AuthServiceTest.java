@@ -79,7 +79,7 @@ class AuthServiceTest {
     @Test
     void loginReturnsInvalidCredentialsForIncorrectPassword() throws SQLException {
         String encodedHash = validHash("different-password");
-        User user = new User(1L, "alice", encodedHash, 0L, OffsetDateTime.now());
+        User user = new User(1L, "alice", encodedHash, OffsetDateTime.now());
         when(userRepository.getUserByUsername("alice")).thenReturn(user);
 
         assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("alice", "password1"));
@@ -88,7 +88,7 @@ class AuthServiceTest {
     @Test
     void loginReturnsSuccessForCorrectPassword() throws SQLException {
         String encodedHash = validHash("password1");
-        User user = new User(1L, "alice", encodedHash, 0L, OffsetDateTime.now());
+        User user = new User(1L, "alice", encodedHash, OffsetDateTime.now());
         when(userRepository.getUserByUsername("alice")).thenReturn(user);
 
         assertEquals(AuthResult.SUCCESS, authService.login("alice", "password1"));
@@ -105,7 +105,7 @@ class AuthServiceTest {
         };
 
         for (String hash : malformedHashes) {
-            User user = new User(1L, "alice", hash, 0L, OffsetDateTime.now());
+            User user = new User(1L, "alice", hash, OffsetDateTime.now());
             when(userRepository.getUserByUsername("alice")).thenReturn(user);
             assertEquals(AuthResult.INVALID_CREDENTIALS, authService.login("alice", "password1"));
         }

@@ -82,6 +82,51 @@ class RequestHandlerTest {
     }
 
     @Test
+    void sectionPagesReturnFilesTemplateForAuthenticatedUser() throws Exception {
+        when(session.validateSession(null)).thenReturn(true);
+
+        for (String path : new String[] { "/trash", "/shared" }) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            handler.handleGet(output, path, new ArrayList<>());
+            verify(response).sendFile(output, "templates/files.html", "text/html");
+        }
+    }
+
+    @Test
+    void sectionPagesRedirectUnauthenticatedUser() throws Exception {
+        when(session.validateSession(null)).thenReturn(false);
+
+        for (String path : new String[] { "/trash", "/trash/", "/shared", "/shared/" }) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            handler.handleGet(output, path, new ArrayList<>());
+            verify(response).sendRedirect(output, "/");
+        }
+    }
+
+    @Test
+    void sectionPagesWithTrailingSlashRedirect() throws Exception {
+        when(session.validateSession(null)).thenReturn(true);
+        ByteArrayOutputStream trash = new ByteArrayOutputStream();
+        ByteArrayOutputStream shared = new ByteArrayOutputStream();
+
+        handler.handleGet(trash, "/trash/", new ArrayList<>());
+        handler.handleGet(shared, "/shared/", new ArrayList<>());
+
+        verify(response).sendRedirect(trash, "/trash");
+        verify(response).sendRedirect(shared, "/shared");
+    }
+
+    @Test
+    void unknownPathUnderTrashIsNotFound() throws Exception {
+        when(session.validateSession(null)).thenReturn(true);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/trash/something", new ArrayList<>());
+
+        verify(response).sendTextResponse(output, "404 Not Found", "Not Found", "text/plain");
+    }
+
+    @Test
     void getRootReturnsLoginTemplateForUnauthenticatedUser() throws Exception {
         when(session.validateSession(null)).thenReturn(false);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -228,6 +273,37 @@ class RequestHandlerTest {
         handler.handleGet(output, "/api/files/7/thumbnail", request);
 
         verify(response).sendTextResponse(output, "404 Not Found", "File not found", "text/plain");
+    }
+
+    @Test
+    void getTrashThumbnailUsesTrashLookup() throws Exception {
+        ArrayList<String> request = signedInRequest();
+        Path thumbnail = Path.of("/storage/.thumbnails/7.jpg");
+        when(files.createTrashThumbnail("alice", 7L)).thenReturn(new FileService.Thumbnail(thumbnail, false));
+        when(files.createTrashThumbnail("alice", 8L)).thenReturn(null);
+        ByteArrayOutputStream found = new ByteArrayOutputStream();
+        ByteArrayOutputStream missing = new ByteArrayOutputStream();
+        ByteArrayOutputStream invalid = new ByteArrayOutputStream();
+
+        handler.handleGet(found, "/api/trash/7/thumbnail", request);
+        handler.handleGet(missing, "/api/trash/8/thumbnail", request);
+        handler.handleGet(invalid, "/api/trash/abc/thumbnail", request);
+
+        verify(response).sendInlineResponse(found, thumbnail, "thumbnail.jpg", "image/jpeg");
+        verify(response).sendTextResponse(missing, "404 Not Found", "File not found", "text/plain");
+        verify(response).sendTextResponse(invalid, "404 Not Found", "File not found", "text/plain");
+        verify(files, never()).createThumbnail(anyString(), anyLong());
+    }
+
+    @Test
+    void getTrashThumbnailRejectsUnauthenticatedUser() throws Exception {
+        when(session.validateSession(null)).thenReturn(false);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/api/trash/7/thumbnail", new ArrayList<>());
+
+        verify(response).sendTextResponse(output, "401 Unauthorized", "Unauthorized", "text/plain");
+        verify(files, never()).createTrashThumbnail(anyString(), anyLong());
     }
 
     @Test
@@ -495,7 +571,7 @@ class RequestHandlerTest {
             when(files.renameItem("alice", 12L, "Renamed")).thenReturn(result);
             ByteArrayOutputStream output = new ByteArrayOutputStream();
 
-            handler.handlePost(new ByteArrayInputStream(bytes), output, "/api/files/12/rename", bytes.length, request);
+            handler.handlePatch(new ByteArrayInputStream(bytes), output, "/api/files/12", bytes.length, request);
 
             switch (result) {
                 case RENAMED -> verify(response).sendTextResponse(output, "200 OK", "Renamed", "text/plain");
@@ -512,7 +588,7 @@ class RequestHandlerTest {
         byte[] bytes = "{\"name\":\"Renamed\"}".getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
-        handler.handlePost(new ByteArrayInputStream(bytes), output, "/api/files/12/rename", bytes.length, new ArrayList<>());
+        handler.handlePatch(new ByteArrayInputStream(bytes), output, "/api/files/12", bytes.length, new ArrayList<>());
 
         verify(response).sendTextResponse(output, "401 Unauthorized", "Unauthorized", "text/plain");
         verify(files, never()).renameItem(anyString(), anyLong(), nullable(String.class));
@@ -643,5 +719,162 @@ class RequestHandlerTest {
 
         verify(response).sendTextResponse(output, "404 Not Found", "Not Found", "text/plain");
     }
-    
+
+    @Test
+    void moveToTrashTrashesItem() throws Exception {
+        ArrayList<String> request = signedInRequest();
+        when(files.trashItem("alice", 12L)).thenReturn(true);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleDelete(output, "/api/files/12", request);
+
+        verify(response).sendTextResponse(output, "200 OK", "Moved to trash", "text/plain");
+    }
+
+    @Test
+    void moveToTrashReturns404ForUnknownOrInvalidItem() throws Exception {
+        ArrayList<String> request = signedInRequest();
+        when(files.trashItem("alice", 12L)).thenReturn(false);
+        ByteArrayOutputStream unknownOutput = new ByteArrayOutputStream();
+        ByteArrayOutputStream invalidOutput = new ByteArrayOutputStream();
+
+        handler.handleDelete(unknownOutput, "/api/files/12", request);
+        handler.handleDelete(invalidOutput, "/api/files/abc", request);
+
+        verify(response).sendTextResponse(unknownOutput, "404 Not Found", "File or folder not found", "text/plain");
+        verify(response).sendTextResponse(invalidOutput, "404 Not Found", "File or folder not found", "text/plain");
+    }
+
+    @Test
+    void moveToTrashRejectsUnauthenticatedUser() throws Exception {
+        when(session.validateSession(null)).thenReturn(false);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleDelete(output, "/api/files/12", new ArrayList<>());
+
+        verify(response).sendTextResponse(output, "401 Unauthorized", "Unauthorized", "text/plain");
+        verify(files, never()).trashItem(anyString(), anyLong());
+    }
+
+    @Test
+    void getTrashReturnsJson() throws Exception {
+        ArrayList<String> request = signedInRequest();
+        when(files.getTrash("alice")).thenReturn(new ArrayList<>());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleGet(output, "/api/trash", request);
+
+        verify(response).sendTextResponse(output, "200 OK", "[]", "application/json");
+    }
+
+    @Test
+    void restoreMapsResults() throws Exception {
+        ArrayList<String> request = signedInRequest();
+        when(files.restoreItem("alice", 5L)).thenReturn(FileService.RestoreResult.RESTORED);
+        when(files.restoreItem("alice", 6L)).thenReturn(FileService.RestoreResult.NOT_FOUND);
+        when(files.restoreItem("alice", 7L)).thenReturn(FileService.RestoreResult.ALREADY_EXISTS);
+        ByteArrayOutputStream restored = new ByteArrayOutputStream();
+        ByteArrayOutputStream notFound = new ByteArrayOutputStream();
+        ByteArrayOutputStream conflict = new ByteArrayOutputStream();
+
+        postEmptyJson(restored, "/api/trash/5/restore", request);
+        postEmptyJson(notFound, "/api/trash/6/restore", request);
+        postEmptyJson(conflict, "/api/trash/7/restore", request);
+
+        verify(response).sendTextResponse(restored, "200 OK", "Restored", "text/plain");
+        verify(response).sendTextResponse(notFound, "404 Not Found", "Item not found in trash", "text/plain");
+        verify(response).sendTextResponse(conflict, "409 Conflict", "A file or folder with that name already exists", "text/plain");
+    }
+
+    @Test
+    void deleteFromTrashAndEmptyTrash() throws Exception {
+        ArrayList<String> request = signedInRequest();
+        when(files.deleteFromTrash("alice", 5L)).thenReturn(true);
+        when(files.deleteFromTrash("alice", 6L)).thenReturn(false);
+        ByteArrayOutputStream deleted = new ByteArrayOutputStream();
+        ByteArrayOutputStream notFound = new ByteArrayOutputStream();
+        ByteArrayOutputStream emptied = new ByteArrayOutputStream();
+
+        handler.handleDelete(deleted, "/api/trash/5", request);
+        handler.handleDelete(notFound, "/api/trash/6", request);
+        handler.handleDelete(emptied, "/api/trash", request);
+
+        verify(response).sendTextResponse(deleted, "200 OK", "Deleted permanently", "text/plain");
+        verify(response).sendTextResponse(notFound, "404 Not Found", "Item not found in trash", "text/plain");
+        verify(response).sendTextResponse(emptied, "200 OK", "Trash emptied", "text/plain");
+        verify(files).emptyTrash("alice");
+    }
+
+    @Test
+    void trashDatabaseErrorReturns500() throws Exception {
+        ArrayList<String> request = signedInRequest();
+        when(files.trashItem("alice", 12L)).thenThrow(new SQLException("down"));
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handleDelete(output, "/api/files/12", request);
+
+        verify(response).sendTextResponse(output, "500 Internal Server Error", "Unable to move to trash", "text/plain");
+    }
+
+    @Test
+    void renameRejectsInvalidJsonBody() throws Exception {
+        byte[] bytes = "not json".getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        handler.handlePatch(new ByteArrayInputStream(bytes), output, "/api/files/12", bytes.length, new ArrayList<>());
+
+        verify(response).sendTextResponse(output, "400 Bad Request", "Invalid folder request", "text/plain");
+        verify(files, never()).renameItem(anyString(), anyLong(), nullable(String.class));
+    }
+
+    @Test
+    void oldPostRoutesNoLongerExist() throws Exception {
+        ArrayList<String> request = signedInRequest();
+        ByteArrayOutputStream rename = new ByteArrayOutputStream();
+        ByteArrayOutputStream trash = new ByteArrayOutputStream();
+
+        postEmptyJson(rename, "/api/files/12/rename", request);
+        postEmptyJson(trash, "/api/files/12/trash", request);
+
+        verify(response).sendTextResponse(rename, "404 Not Found", "Not Found", "text/plain");
+        verify(response).sendTextResponse(trash, "404 Not Found", "Not Found", "text/plain");
+        verify(files, never()).trashItem(anyString(), anyLong());
+    }
+
+    @Test
+    void handleRequestDispatchesDeleteAndRejectsUnknownMethods() throws Exception {
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        when(files.trashItem("alice", 12L)).thenReturn(true);
+
+        ByteArrayOutputStream deleteOutput = new ByteArrayOutputStream();
+        handler.handleRequest(socketFor("DELETE /api/files/12 HTTP/1.1\r\nCookie: SESSION_ID=abc\r\n\r\n", deleteOutput));
+        verify(response).sendTextResponse(deleteOutput, "200 OK", "Moved to trash", "text/plain");
+
+        ByteArrayOutputStream putOutput = new ByteArrayOutputStream();
+        handler.handleRequest(socketFor("PUT /api/files/12 HTTP/1.1\r\n\r\n", putOutput));
+        verify(response).sendTextResponse(putOutput, "405 Method Not Allowed", "Method Not Allowed", "text/plain");
+    }
+
+    private Socket socketFor(String rawRequest, ByteArrayOutputStream output) throws Exception {
+        Socket socket = mock(Socket.class);
+        when(socket.getInputStream()).thenReturn(new ByteArrayInputStream(rawRequest.getBytes(StandardCharsets.US_ASCII)));
+        when(socket.getOutputStream()).thenReturn(output);
+        when(socket.getInetAddress()).thenReturn(InetAddress.getLoopbackAddress());
+        return socket;
+    }
+
+    private ArrayList<String> signedInRequest() throws Exception {
+        ArrayList<String> request = new ArrayList<>();
+        request.add("Cookie: SESSION_ID=abc");
+        when(session.validateSession("abc")).thenReturn(true);
+        when(session.getUsername("abc")).thenReturn("alice");
+        return request;
+    }
+
+    private void postEmptyJson(ByteArrayOutputStream output, String path, ArrayList<String> request) throws Exception {
+        byte[] bytes = "{}".getBytes(StandardCharsets.UTF_8);
+        handler.handlePost(new ByteArrayInputStream(bytes), output, path, bytes.length, request);
+    }
+
 }

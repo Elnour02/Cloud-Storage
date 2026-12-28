@@ -1,3 +1,11 @@
+// URLs of the sections that are not folders
+export const sectionPaths = { "trash": "/trash", "shared-with-you": "/shared" };
+
+export function getSectionFromLocation() {
+    const section = Object.keys(sectionPaths).find((key) => sectionPaths[key] === window.location.pathname);
+    return section ?? "all-files";
+}
+
 export function getPathSegmentsFromLocation() {
     const pathname = window.location.pathname;
     if (pathname === "/files" || pathname === "/files/")
@@ -30,13 +38,14 @@ export function getBrowserPath(segments) {
 }
 
 export function renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath) {
-    if (currentSection === "shared-with-you") {
+    const sectionLabels = { "shared-with-you": "Shared with you" };
+    if (currentSection in sectionLabels) {
         const item = document.createElement("li");
         item.setAttribute("aria-current", "page");
 
         const label = document.createElement("span");
         label.className = "breadcrumb-current";
-        label.textContent = "Shared with you";
+        label.textContent = sectionLabels[currentSection];
         item.append(label);
         breadcrumbs.replaceChildren(item);
         return;

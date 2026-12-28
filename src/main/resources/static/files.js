@@ -1,5 +1,5 @@
-import { getBrowserPath, getPathSegmentsFromLocation, renderBreadcrumbs } from "/static/files-navigation.js";
-import { closeFileActionsMenu, loadFiles, showFileListMessage } from "/static/files-list.js";
+import { getBrowserPath, getPathSegmentsFromLocation, getSectionFromLocation, renderBreadcrumbs, sectionPaths } from "/static/files-navigation.js";
+import { closeFileActionsMenu, loadFiles, loadTrash, showFileListMessage } from "/static/files-list.js";
 
 const pageContent = document.querySelector(".page-content");
 const panelToggle = document.querySelector(".panel-toggle");
@@ -18,22 +18,30 @@ const uploadProgress = document.querySelector(".upload-progress");
 const uploadProgressValue = document.querySelector(".upload-progress-value");
 const uploadError = document.querySelector(".upload-error");
 const uploadDoneButton = document.querySelector(".upload-done-button");
-const createFolderDialog = document.querySelector(".create-folder-dialog");
-const createFolderForm = document.querySelector(".create-folder-form");
-const createFolderTitle = document.querySelector("#create-folder-title");
+const nameDialog = document.querySelector(".name-dialog");
+const nameDialogForm = document.querySelector(".name-dialog-form");
+const nameDialogTitle = document.querySelector("#name-dialog-title");
 const folderNameLabel = document.querySelector(".folder-name-label");
 const folderNameInput = document.querySelector(".folder-name-input");
 const folderErrorMessage = document.querySelector(".folder-error-message");
 const cancelFolderButton = document.querySelector(".dialog-cancel-button");
-const createFolderSubmitButton = document.querySelector(".dialog-create-button");
+const nameDialogSubmitButton = document.querySelector(".name-dialog-submit");
 const modeButtons = document.querySelectorAll(".side-panel-button");
 const breadcrumbs = document.querySelector(".breadcrumbs");
+const breadcrumbBar = document.querySelector(".breadcrumb-bar");
 const fileBrowser = document.querySelector(".file-browser");
 const fileListBody = document.querySelector(".file-list-body");
 const viewToggleButton = document.querySelector(".view-toggle");
 const gridViewIcon = document.querySelector(".grid-view-icon");
 const listViewIcon = document.querySelector(".list-view-icon");
 const fileSortButtons = document.querySelectorAll(".file-sort-button");
+const modifiedSortLabel = document.querySelector('.file-sort-button[data-sort-column="modified"] span');
+const emptyTrashButton = document.querySelector(".empty-trash-button");
+const confirmDialog = document.querySelector(".confirm-dialog");
+const confirmDialogTitle = document.querySelector("#confirm-dialog-title");
+const confirmDialogMessage = document.querySelector(".confirm-dialog-message");
+const confirmDialogCancel = document.querySelector(".confirm-dialog-cancel");
+const confirmDialogConfirm = document.querySelector(".confirm-dialog-confirm");
 const narrowViewport = window.matchMedia("(max-width: 800px), (max-width: 1000px) and (max-height: 500px) and (orientation: landscape)");
 const portraitPhone = window.matchMedia("(max-width: 640px) and (orientation: portrait)");
 
@@ -55,34 +63,103 @@ if (
     !(uploadProgressValue instanceof HTMLOutputElement) ||
     !(uploadError instanceof HTMLParagraphElement) ||
     !(uploadDoneButton instanceof HTMLButtonElement) ||
-    !(createFolderDialog instanceof HTMLDialogElement) ||
-    !(createFolderForm instanceof HTMLFormElement) ||
-    !(createFolderTitle instanceof HTMLHeadingElement) ||
+    !(nameDialog instanceof HTMLDialogElement) ||
+    !(nameDialogForm instanceof HTMLFormElement) ||
+    !(nameDialogTitle instanceof HTMLHeadingElement) ||
     !(folderNameLabel instanceof HTMLLabelElement) ||
     !(folderNameInput instanceof HTMLInputElement) ||
     !(folderErrorMessage instanceof HTMLParagraphElement) ||
     !(cancelFolderButton instanceof HTMLButtonElement) ||
-    !(createFolderSubmitButton instanceof HTMLButtonElement) ||
-    modeButtons.length !== 2 ||
+    !(nameDialogSubmitButton instanceof HTMLButtonElement) ||
+    modeButtons.length !== 3 ||
     !(breadcrumbs instanceof HTMLOListElement) ||
+    !(breadcrumbBar instanceof HTMLElement) ||
     !(fileBrowser instanceof HTMLElement) ||
     !(fileListBody instanceof HTMLElement) ||
     !(viewToggleButton instanceof HTMLButtonElement) ||
     !(gridViewIcon instanceof SVGSVGElement) ||
     !(listViewIcon instanceof SVGSVGElement) ||
-    fileSortButtons.length !== 3
+    fileSortButtons.length !== 3 ||
+    !(modifiedSortLabel instanceof HTMLSpanElement) ||
+    !(emptyTrashButton instanceof HTMLButtonElement) ||
+    !(confirmDialog instanceof HTMLDialogElement) ||
+    !(confirmDialogTitle instanceof HTMLHeadingElement) ||
+    !(confirmDialogMessage instanceof HTMLParagraphElement) ||
+    !(confirmDialogCancel instanceof HTMLButtonElement) ||
+    !(confirmDialogConfirm instanceof HTMLButtonElement)
 ) {
     throw new Error("The left-panel toggle could not be initialized");
 }
 
 const viewModeStorageKey = "fileBrowserViewMode";
 const sortStorageKey = "fileBrowserSort";
-let currentSection = "all-files";
-let currentPathSegments = getPathSegmentsFromLocation();
+let currentSection = getSectionFromLocation();
+let currentPathSegments = currentSection === "all-files" ? getPathSegmentsFromLocation() : [];
 let renamingFile = null;
 let currentUsername = null;
 let fileSort = getStoredFileSort();
 let parentNavigationPending = false;
+
+// Shows the dialog and resolves to true when the user picks the confirm button. With showCancel false it is
+// a plain notice with a single button. The confirm button has focus, so Enter confirms; Tab then Enter, or
+// Escape, cancels
+function openConfirmDialog({ title, message, confirmLabel, showCancel = true, destructive = true }) {
+    return new Promise((resolve) => {
+        if (confirmDialog.open)
+            confirmDialog.close("cancel");
+        confirmDialogTitle.textContent = title;
+        confirmDialogMessage.textContent = message;
+        confirmDialogConfirm.textContent = confirmLabel;
+        confirmDialogConfirm.classList.toggle("dialog-danger-button", destructive);
+        confirmDialogCancel.hidden = !showCancel;
+        confirmDialog.returnValue = "";
+        confirmDialog.addEventListener("close", () => resolve(confirmDialog.returnValue === "confirm"), { once: true });
+        confirmDialog.showModal();
+        confirmDialogConfirm.focus();
+    });
+}
+
+// Holding Enter on the menu option that opened the dialog must not go on to confirm it: auto-repeated
+// presses would otherwise reach the confirm button as soon as it has focus
+confirmDialog.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.repeat)
+        event.preventDefault();
+});
+
+function showError(message) {
+    openConfirmDialog({ title: "Something went wrong", message, confirmLabel: "OK", showCancel: false, destructive: false });
+}
+
+const listHandlers = {
+    onItemsChanged: () => reloadFiles(),
+    showError,
+    confirm: (options) => openConfirmDialog(options),
+    onTrashLoaded: (itemCount) => {
+        emptyTrashButton.disabled = itemCount === 0;
+    }
+};
+
+// Reloads whatever the current section shows
+function reloadFiles() {
+    if (currentSection === "trash")
+        loadTrash(fileListBody, () => currentSection, () => fileSort, listHandlers);
+    else if (currentSection === "all-files")
+        loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort, listHandlers);
+}
+
+// The trash replaces "+ New" with "Empty trash", hides the breadcrumb bar, and shows the deletion date in
+// the date column
+function updateSectionControls() {
+    const inTrash = currentSection === "trash";
+    if (inTrash)
+        setNewMenuOpen(false);
+    newButton.hidden = inTrash;
+    emptyTrashButton.hidden = !inTrash;
+    breadcrumbBar.hidden = inTrash;
+    modifiedSortLabel.textContent = inTrash ? "Date deleted" : "Last modified";
+    fileBrowser.classList.toggle("shared-files-view", currentSection === "shared-with-you");
+    fileBrowser.classList.toggle("trash-view", inTrash);
+}
 
 function getStoredFileSort() {
     try {
@@ -133,7 +210,7 @@ fileSortButtons.forEach((button) => {
         };
         saveFileSort();
         updateFileSortButtons();
-        loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
+        reloadFiles();
     });
 });
 
@@ -204,22 +281,55 @@ function setGridViewEnabled(isEnabled) {
     }
 }
 
-function navigateToPath(segments, updateHistory = true) {
-    currentSection = "all-files";
-    currentPathSegments = segments;
+function setActiveSectionButton(section) {
     modeButtons.forEach((button) => {
-        const isActive = button.dataset.section === "all-files";
+        const isActive = button.dataset.section === section;
         button.classList.toggle("is-active", isActive);
         button.setAttribute("aria-pressed", String(isActive));
     });
-    fileBrowser.classList.remove("shared-files-view");
+}
+
+// Shows the trash or "Shared with you", each at its own URL so it survives a refresh and can be linked to
+function showSection(section, updateHistory = true) {
+    currentSection = section;
+    currentPathSegments = [];
+    setActiveSectionButton(section);
+    updateSectionControls();
+
+    if (updateHistory && sectionPaths[section] !== window.location.pathname)
+        window.history.pushState({}, "", sectionPaths[section]);
+
+    if (section === "shared-with-you") {
+        renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
+        showFileListMessage(fileListBody, "Content shared with you will be shown here");
+    }
+    else if (section === "trash") {
+        emptyTrashButton.disabled = true;
+        reloadFiles();
+    }
+}
+
+// Shows the page that matches the address bar, on first load and on Back/Forward
+function showLocation() {
+    const section = getSectionFromLocation();
+    if (section === "all-files")
+        navigateToPath(getPathSegmentsFromLocation(), false);
+    else
+        showSection(section, false);
+}
+
+function navigateToPath(segments, updateHistory = true) {
+    currentSection = "all-files";
+    currentPathSegments = segments;
+    setActiveSectionButton("all-files");
+    updateSectionControls();
 
     const browserPath = getBrowserPath(currentPathSegments);
     if (updateHistory && browserPath !== window.location.pathname)
         window.history.pushState({}, "", browserPath);
 
     renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
-    loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
+    reloadFiles();
 }
 
 function getFileNameWithoutExtension(name) {
@@ -231,23 +341,23 @@ function getFileNameWithoutExtension(name) {
 
 function openRenameDialog(file) {
     renamingFile = file;
-    createFolderTitle.textContent = `Rename ${file.isDirectory ? "folder" : "file"}`;
+    nameDialogTitle.textContent = `Rename ${file.isDirectory ? "folder" : "file"}`;
     folderNameLabel.textContent = "New name";
     folderNameInput.value = file.isDirectory ? file.name : getFileNameWithoutExtension(file.name);
     folderNameInput.placeholder = "Enter a new name";
-    createFolderSubmitButton.textContent = "Rename";
+    nameDialogSubmitButton.textContent = "Rename";
     clearFolderError();
-    createFolderDialog.showModal();
+    nameDialog.showModal();
     folderNameInput.focus();
     folderNameInput.select();
 }
 
-function resetFolderDialog() {
+function resetNameDialog() {
     renamingFile = null;
-    createFolderTitle.textContent = "Create new folder";
+    nameDialogTitle.textContent = "Create new folder";
     folderNameLabel.textContent = "Folder name";
     folderNameInput.placeholder = "Enter folder name";
-    createFolderSubmitButton.textContent = "Create";
+    nameDialogSubmitButton.textContent = "Create";
 }
 
 function setNewMenuOpen(isOpen) {
@@ -267,10 +377,10 @@ newButton.addEventListener("click", () => {
 
 newFolderButton.addEventListener("click", () => {
     setNewMenuOpen(false);
-    resetFolderDialog();
+    resetNameDialog();
     folderNameInput.value = "";
     clearFolderError();
-    createFolderDialog.showModal();
+    nameDialog.showModal();
     folderNameInput.focus();
 });
 
@@ -377,9 +487,35 @@ async function startUpload(input, files) {
         input.value = "";
         uploadDoneButton.hidden = false;
         if (uploadedCount > 0)
-            loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
+            reloadFiles();
     }
 }
+
+emptyTrashButton.addEventListener("click", async () => {
+    const confirmed = await openConfirmDialog({
+        title: "Empty trash?",
+        message: "Everything in the trash will be deleted permanently. This cannot be undone.",
+        confirmLabel: "Empty trash"
+    });
+    if (!confirmed)
+        return;
+
+    emptyTrashButton.disabled = true;
+    try {
+        const response = await fetch("/api/trash", { method: "DELETE" });
+        if (response.status === 401) {
+            window.location.href = "/";
+            return;
+        }
+        if (!response.ok)
+            throw new Error((await response.text()) || `Empty trash failed with status ${response.status}`);
+    }
+    catch (error) {
+        console.error("Unable to empty trash:", error);
+        showError("Unable to empty the trash");
+    }
+    reloadFiles();
+});
 
 uploadDoneButton.addEventListener("click", () => {
     uploadProgressDialog.close();
@@ -416,23 +552,23 @@ folderNameInput.addEventListener("input", () => {
 });
 
 cancelFolderButton.addEventListener("click", () => {
-    createFolderDialog.close();
+    nameDialog.close();
 });
 
-createFolderForm.addEventListener("submit", async (event) => {
+nameDialogForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearFolderError();
-    createFolderSubmitButton.disabled = true;
+    nameDialogSubmitButton.disabled = true;
 
     try {
         const parentFolderId = currentPathSegments.at(-1)?.id;
         const endpoint = renamingFile
-            ? `/api/files/${encodeURIComponent(renamingFile.id)}/rename`
+            ? `/api/files/${encodeURIComponent(renamingFile.id)}`
             : parentFolderId
                 ? `/api/files/${encodeURIComponent(parentFolderId)}/create`
                 : "/api/files/create";
         const response = await fetch(endpoint, {
-            method: "POST",
+            method: renamingFile ? "PATCH" : "POST",
             headers: {
                 "Content-Type": "application/json"
             },
@@ -457,9 +593,9 @@ createFolderForm.addEventListener("submit", async (event) => {
             throw new Error(message || `Folder creation failed with status ${response.status}`);
         }
 
-        createFolderDialog.close();
+        nameDialog.close();
         renamingFile = null;
-        loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
+        reloadFiles();
     }
     catch (error) {
         console.error(renamingFile ? "Unable to rename file or folder:" : "Unable to create folder:", error);
@@ -473,7 +609,7 @@ createFolderForm.addEventListener("submit", async (event) => {
         folderNameInput.focus();
     }
     finally {
-        createFolderSubmitButton.disabled = false;
+        nameDialogSubmitButton.disabled = false;
     }
 });
 
@@ -597,26 +733,14 @@ portraitPhone.addEventListener("change", () => {
 
 modeButtons.forEach((button) => {
     button.addEventListener("click", () => {
-        modeButtons.forEach((modeButton) => {
-            const isActive = modeButton === button;
-            modeButton.classList.toggle("is-active", isActive);
-            modeButton.setAttribute("aria-pressed", String(isActive));
-        });
+        const section = button.dataset.section;
+        if (section !== "all-files" && !(section in sectionPaths))
+            throw new Error("The selected section has no valid identifier");
 
-        const label = button.querySelector("span");
-
-        if (!(label instanceof HTMLSpanElement) || !button.dataset.section)
-            throw new Error("The selected section has no valid label or identifier");
-
-        currentSection = button.dataset.section;
-        fileBrowser.classList.toggle("shared-files-view", currentSection === "shared-with-you");
-
-        if (currentSection === "all-files")
+        if (section === "all-files")
             navigateToPath([]);
-        else if (currentSection === "shared-with-you") {
-            renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
-            showFileListMessage(fileListBody, "Content shared with you will be shown here");
-        }
+        else
+            showSection(section);
 
         if (portraitPhone.matches) {
             setPanelHidden(true);
@@ -625,9 +749,7 @@ modeButtons.forEach((button) => {
     });
 });
 
-window.addEventListener("popstate", () => {
-    navigateToPath(getPathSegmentsFromLocation(), false);
-});
+window.addEventListener("popstate", showLocation);
 
 async function loadCurrentUser() {
     try {
@@ -658,5 +780,4 @@ async function loadCurrentUser() {
 loadCurrentUser();
 setGridViewEnabled(getStoredGridViewEnabled());
 updateFileSortButtons();
-loadFiles(fileListBody, () => currentSection, () => currentPathSegments, navigateToPath, openRenameDialog, () => fileSort);
-renderBreadcrumbs(breadcrumbs, currentSection, currentPathSegments, navigateToPath);
+showLocation();

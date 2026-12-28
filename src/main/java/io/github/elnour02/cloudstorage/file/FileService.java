@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.TimeZone;
@@ -65,6 +66,12 @@ public class FileService {
         ALREADY_EXISTS
     }
 
+    public enum RestoreResult {
+        RESTORED,
+        NOT_FOUND,
+        ALREADY_EXISTS
+    }
+
     public sealed interface DownloadSource permits Download, FolderDownload {}
 
     public record ArchiveEntry(String name, Path file) {}
@@ -86,6 +93,8 @@ public class FileService {
                 Files.deleteIfExists(path);
         }
     }
+
+    public static final Duration TRASH_RETENTION = Duration.ofDays(30);
 
     // Names this service gives stored files (UUID plus optional extension); cleanup never deletes anything else
     private static final Pattern STORED_UPLOAD_FILE_NAME =
@@ -139,6 +148,108 @@ public class FileService {
         }
 
         return files;
+    }
+
+    public UploadResult uploadFile(
+            String username,
+            Long requestedFolderId,
+            String relativePath,
+            InputStream content,
+            int contentLength,
+            String mimeType,
+            Instant clientModifiedAt
+    ) throws SQLException, IOException {
+        Instant modifiedAt = clientModifiedAt;
+        if (relativePath == null || relativePath.isEmpty() || contentLength < 0 || contentLength > config.getMaxUploadFileSize())
+            return UploadResult.INVALID_PATH;
+
+        String[] pathSegments = relativePath.split("/", -1);
+        if (pathSegments.length == 0 || pathSegments.length > 100)
+            return UploadResult.INVALID_PATH;
+
+        List<String> directoryNames = new ArrayList<>();
+        for (int i = 0; i < pathSegments.length - 1; i++) {
+            if (!validateName(pathSegments[i]))
+                return UploadResult.INVALID_PATH;
+            directoryNames.add(pathSegments[i]);
+        }
+
+        String fileName = pathSegments[pathSegments.length - 1];
+        if (!validateName(fileName))
+            return UploadResult.INVALID_PATH;
+
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return UploadResult.PARENT_NOT_FOUND;
+
+        Long folderId = requestedFolderId == null ? fileRepo.getRootFolderId(userId) : requestedFolderId;
+        if (folderId == null)
+            return UploadResult.PARENT_NOT_FOUND;
+
+        String storageKey = UUID.randomUUID() + getStorageExtension(fileName);
+        Path temporaryFile = null;
+        Path storedFile = null;
+        String storedMimeType;
+
+        try {
+            Files.createDirectories(config.getStoragePath());
+            // Write the body to a temporary file, then move it to its final name before the database insert.
+            // If the insert fails the stored file is deleted again; if the server dies in between, the daily
+            // stale upload cleanup removes it
+            temporaryFile = Files.createTempFile(config.getStoragePath(), ".upload-", ".tmp");
+            try (OutputStream output = Files.newOutputStream(temporaryFile)) {
+                copyExact(content, output, contentLength);
+            }
+            storedMimeType = detectMimeType(temporaryFile, fileName, mimeType);
+            Instant captureTime = readCaptureTime(temporaryFile, storedMimeType);
+            if (captureTime != null)
+                modifiedAt = captureTime;
+
+            storedFile = config.getStoragePath().resolve(storageKey);
+            try {
+                Files.move(temporaryFile, storedFile, StandardCopyOption.ATOMIC_MOVE);
+            }
+            catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporaryFile, storedFile);
+            }
+            temporaryFile = null;
+
+            FileRepository.UploadResult repositoryResult = fileRepo.uploadFile(
+                    userId,
+                    folderId,
+                    directoryNames,
+                    fileName,
+                    contentLength,
+                    storedMimeType,
+                    storageKey,
+                    modifiedAt
+            );
+            if (repositoryResult != FileRepository.UploadResult.UPLOADED) {
+                Files.deleteIfExists(storedFile);
+                return switch (repositoryResult) {
+                    case ALREADY_EXISTS -> UploadResult.ALREADY_EXISTS;
+                    case PARENT_NOT_FOUND -> UploadResult.PARENT_NOT_FOUND;
+                    case UPLOADED -> throw new IllegalStateException("Unexpected upload result");
+                };
+            }
+
+            return UploadResult.UPLOADED;
+        }
+        catch (SQLException | IOException e) {
+            if (storedFile != null) {
+                try {
+                    Files.deleteIfExists(storedFile);
+                }
+                catch (IOException cleanupError) {
+                    e.addSuppressed(cleanupError);
+                }
+            }
+            throw e;
+        }
+        finally {
+            if (temporaryFile != null)
+                Files.deleteIfExists(temporaryFile);
+        }
     }
 
     public DownloadSource createDownload(String username, long fileId) throws SQLException, IOException {
@@ -216,7 +327,268 @@ public class FileService {
         if (entries.isEmpty() || entries.get(0).directory())
             return null;
 
-        FileRepository.DownloadEntry file = entries.get(0);
+        return createThumbnail(entries.get(0), fileId);
+    }
+
+    // Thumbnail of a file in the trash, so the trash can show what an image or video is before it is deleted
+    // permanently. Live files are refused here, as trashed ones are by createThumbnail
+    public Thumbnail createTrashThumbnail(String username, long fileId) throws SQLException, IOException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return null;
+
+        FileRepository.DownloadEntry file = fileRepo.getTrashedFile(userId, fileId);
+        return file == null ? null : createThumbnail(file, fileId);
+    }
+
+    // Breadcrumb path of the folder's parent as [{id, name}, ...]; empty when the parent is the root.
+    // Null when the folder is not found or is the root itself
+    public ArrayList<Map<String, Object>> getParentFolderPath(String username, long folderId) throws SQLException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return null;
+
+        List<FileRepository.FolderPathEntry> path = fileRepo.getParentFolderPath(userId, folderId);
+        if (path == null)
+            return null;
+
+        ArrayList<Map<String, Object>> segments = new ArrayList<>();
+        for (FileRepository.FolderPathEntry entry : path) {
+            Map<String, Object> segment = new LinkedHashMap<>();
+            segment.put("id", Long.toString(entry.id()));
+            segment.put("name", entry.name());
+            segments.add(segment);
+        }
+        return segments;
+    }
+
+    public Long getRootFolderId(String username) throws SQLException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        return userId == null ? null : fileRepo.getRootFolderId(userId);
+    }
+
+    public FolderCreationResult createFolder(String username, long folderId, String requestedName) throws SQLException {
+        if (requestedName == null)
+            return FolderCreationResult.INVALID_NAME;
+
+        String name = requestedName.strip();
+        Boolean validName = validateName(name);
+        if (!validName)
+            return FolderCreationResult.INVALID_NAME;
+
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return FolderCreationResult.PARENT_NOT_FOUND;
+
+        try {
+            if (!fileRepo.createFolder(userId, folderId, name))
+                return FolderCreationResult.PARENT_NOT_FOUND;
+
+            return FolderCreationResult.CREATED;
+        }
+        catch (SQLException e) {
+            if ("23505".equals(e.getSQLState()))
+                return FolderCreationResult.ALREADY_EXISTS;
+            throw e;
+        }
+    }
+
+    public RenameResult renameItem(String username, long fileId, String requestedName) throws SQLException {
+        if (requestedName == null)
+            return RenameResult.INVALID_NAME;
+
+        String name = requestedName.strip();
+        if (!validateName(name))
+            return RenameResult.INVALID_NAME;
+
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return RenameResult.FILE_NOT_FOUND;
+
+        try {
+            Boolean isDirectory = fileRepo.getItemIsDirectory(userId, fileId);
+            if (isDirectory == null)
+                return RenameResult.FILE_NOT_FOUND;
+            // The client sends a file's new name without its extension; a dot would let a rename change the type
+            if (!isDirectory && name.contains("."))
+                return RenameResult.INVALID_NAME;
+            if (!isDirectory) {
+                String existingName = fileRepo.getItemName(userId, fileId);
+                String existingExtension = getFileExtension(existingName);
+                if (existingExtension != null
+                        && (name.codePointCount(0, name.length()) + existingExtension.codePointCount(0, existingExtension.length()) > 255))
+                    return RenameResult.INVALID_NAME;
+            }
+
+            if (!fileRepo.renameItem(userId, fileId, name))
+                return RenameResult.FILE_NOT_FOUND;
+
+            return RenameResult.RENAMED;
+        }
+        catch (SQLException e) {
+            if ("23505".equals(e.getSQLState()))
+                return RenameResult.ALREADY_EXISTS;
+            // 22001 = string_data_right_truncation: the name plus extension is longer than the column allows
+            if ("22001".equals(e.getSQLState()))
+                return RenameResult.INVALID_NAME;
+            throw e;
+        }
+    }
+
+    public boolean trashItem(String username, long fileId) throws SQLException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        return userId != null && fileRepo.trashItem(userId, fileId);
+    }
+
+    public ArrayList<Map<String, Object>> getTrash(String username) throws SQLException {
+        ArrayList<Map<String, Object>> items = new ArrayList<>();
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return items;
+
+        for (FileRepository.TrashedItem item : fileRepo.getTrash(userId)) {
+            File file = item.file();
+            Map<String, Object> jsonItem = new LinkedHashMap<>();
+            jsonItem.put("id", Long.toString(file.getId()));
+            jsonItem.put("name", file.getName());
+            jsonItem.put("size", file.getSize());
+            jsonItem.put("mimeType", file.isDirectory() ? null : getSafeMimeType(file.getMimeType()));
+            jsonItem.put("isDirectory", file.isDirectory());
+            jsonItem.put("modifiedAt", file.getModifiedAt().toString());
+            jsonItem.put("trashedAt", item.trashedAt().toString());
+            jsonItem.put("expiresAt", item.trashedAt().plus(TRASH_RETENTION).toString());
+            items.add(jsonItem);
+        }
+        return items;
+    }
+
+    public RestoreResult restoreItem(String username, long fileId) throws SQLException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return RestoreResult.NOT_FOUND;
+
+        return switch (fileRepo.restoreItem(userId, fileId)) {
+            case RESTORED -> RestoreResult.RESTORED;
+            case NOT_FOUND -> RestoreResult.NOT_FOUND;
+            case ALREADY_EXISTS -> RestoreResult.ALREADY_EXISTS;
+        };
+    }
+
+    // Permanently deletes one trash entry; false when it is not in the user's trash
+    public boolean deleteFromTrash(String username, long fileId) throws SQLException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return false;
+
+        FileRepository.PurgeResult result = fileRepo.purgeTrash(userId, fileId, null);
+        deleteStoredFiles(result.files());
+        return result.purgedItems() > 0;
+    }
+
+    // Permanently deletes everything in the user's trash and returns how many entries were removed
+    public int emptyTrash(String username) throws SQLException {
+        Long userId = userRepo.getUserIdByUsername(username);
+        if (userId == null)
+            return 0;
+
+        FileRepository.PurgeResult result = fileRepo.purgeTrash(userId, null, null);
+        deleteStoredFiles(result.files());
+        return result.purgedItems();
+    }
+
+    // Daily job: permanently deletes trash entries older than TRASH_RETENTION, one user at a time
+    public int purgeExpiredTrash() throws SQLException {
+        Instant trashedBefore = Instant.now().minus(TRASH_RETENTION);
+        int purgedItems = 0;
+        for (long userId : fileRepo.getUserIdsWithTrashBefore(trashedBefore)) {
+            FileRepository.PurgeResult result = fileRepo.purgeTrash(userId, null, trashedBefore);
+            deleteStoredFiles(result.files());
+            purgedItems += result.purgedItems();
+        }
+        return purgedItems;
+    }
+
+    // Removes leftovers of failed or interrupted uploads: temporary upload files, and stored files without
+    // a database row (a file is moved into place before its row is inserted). Only files older than
+    // olderThan are touched, so uploads in progress are never affected
+    public int deleteStaleUploadArtifacts(Instant olderThan) throws SQLException, IOException {
+        Path storagePath = config.getStoragePath();
+        if (Files.notExists(storagePath))
+            return 0;
+        if (!Files.isDirectory(storagePath))
+            throw new IOException("Storage path is not a directory: " + storagePath);
+
+        Set<String> storedFileKeys = fileRepo.getStoredFileKeys();
+        int deletedFiles = 0;
+
+        try (var files = Files.list(storagePath)) {
+            try {
+                var iterator = files.iterator();
+                while (iterator.hasNext()) {
+                    Path file = iterator.next();
+                    String fileName = file.getFileName().toString();
+                    boolean temporaryUpload = fileName.startsWith(".upload-") && fileName.endsWith(".tmp");
+                    
+                    if (!temporaryUpload && !STORED_UPLOAD_FILE_NAME.matcher(fileName).matches())
+                        continue;
+                    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+                        continue;
+                    if (!Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(olderThan))
+                        continue;
+                    if (!temporaryUpload && storedFileKeys.contains(fileName))
+                        continue;
+
+                    if (Files.deleteIfExists(file))
+                        deletedFiles++;
+                }
+            }
+            catch (UncheckedIOException e) {
+                throw e.getCause();
+            }
+        }
+
+        return deletedFiles;
+    }
+
+    // Thumbnails are touched on every use, so this removes only ones not served since olderThan
+    public int deleteExpiredThumbnails(Instant olderThan) throws IOException {
+        Path storagePath = config.getStoragePath();
+        Path thumbnailDirectory = storagePath.resolve(".thumbnails");
+
+        int deletedFiles = 0;
+        
+        if (Files.notExists(thumbnailDirectory, LinkOption.NOFOLLOW_LINKS))
+            return deletedFiles;
+        if (!Files.isDirectory(thumbnailDirectory, LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Thumbnail cache path is not a directory: " + thumbnailDirectory);
+
+        try (var thumbnails = Files.list(thumbnailDirectory)) {
+            try {
+                var iterator = thumbnails.iterator();
+                while (iterator.hasNext()) {
+                    Path thumbnail = iterator.next();
+                    String fileName = thumbnail.getFileName().toString();
+
+                    if (!CACHED_THUMBNAIL_FILE_NAME.matcher(fileName).matches())
+                        continue;
+                    if (!Files.isRegularFile(thumbnail, LinkOption.NOFOLLOW_LINKS))
+                        continue;
+                    if (!Files.getLastModifiedTime(thumbnail, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(olderThan))
+                        continue;
+
+                    if (Files.deleteIfExists(thumbnail))
+                        deletedFiles++;
+                }
+            }
+            catch (UncheckedIOException e) {
+                throw e.getCause();
+            }
+        }
+
+        return deletedFiles;
+    }
+
+    private Thumbnail createThumbnail(FileRepository.DownloadEntry file, long fileId) throws IOException {
         if (file.mimeType() == null)
             return null;
 
@@ -428,279 +800,23 @@ public class FileService {
         return safeMimeType.startsWith("text/") ? "text/plain" : safeMimeType;
     }
 
-    // Breadcrumb path of the folder's parent as [{id, name}, ...]; empty when the parent is the root.
-    // Null when the folder is not found or is the root itself
-    public ArrayList<Map<String, Object>> getParentFolderPath(String username, long folderId) throws SQLException {
-        Long userId = userRepo.getUserIdByUsername(username);
-        if (userId == null)
-            return null;
+    // Runs after the rows are gone, so a failure here is only logged: the stale upload cleanup removes any
+    // stored file that is left behind, and the thumbnail cleanup any thumbnail
+    private void deleteStoredFiles(List<FileRepository.PurgedFile> files) {
+        if (files.isEmpty())
+            return;
 
-        List<FileRepository.FolderPathEntry> path = fileRepo.getParentFolderPath(userId, folderId);
-        if (path == null)
-            return null;
-
-        ArrayList<Map<String, Object>> segments = new ArrayList<>();
-        for (FileRepository.FolderPathEntry entry : path) {
-            Map<String, Object> segment = new LinkedHashMap<>();
-            segment.put("id", Long.toString(entry.id()));
-            segment.put("name", entry.name());
-            segments.add(segment);
-        }
-        return segments;
-    }
-
-    public Long getRootFolderId(String username) throws SQLException {
-        Long userId = userRepo.getUserIdByUsername(username);
-        return userId == null ? null : fileRepo.getRootFolderId(userId);
-    }
-
-    public FolderCreationResult createFolder(String username, long folderId, String requestedName) throws SQLException {
-        if (requestedName == null)
-            return FolderCreationResult.INVALID_NAME;
-
-        String name = requestedName.strip();
-        Boolean validName = validateName(name);
-        if (!validName)
-            return FolderCreationResult.INVALID_NAME;
-
-        Long userId = userRepo.getUserIdByUsername(username);
-        if (userId == null)
-            return FolderCreationResult.PARENT_NOT_FOUND;
-
-        try {
-            if (!fileRepo.createFolder(userId, folderId, name))
-                return FolderCreationResult.PARENT_NOT_FOUND;
-
-            return FolderCreationResult.CREATED;
-        }
-        catch (SQLException e) {
-            if ("23505".equals(e.getSQLState()))
-                return FolderCreationResult.ALREADY_EXISTS;
-            throw e;
-        }
-    }
-
-    public RenameResult renameItem(String username, long fileId, String requestedName) throws SQLException {
-        if (requestedName == null)
-            return RenameResult.INVALID_NAME;
-
-        String name = requestedName.strip();
-        if (!validateName(name))
-            return RenameResult.INVALID_NAME;
-
-        Long userId = userRepo.getUserIdByUsername(username);
-        if (userId == null)
-            return RenameResult.FILE_NOT_FOUND;
-
-        try {
-            Boolean isDirectory = fileRepo.getItemIsDirectory(userId, fileId);
-            if (isDirectory == null)
-                return RenameResult.FILE_NOT_FOUND;
-            // The client sends a file's new name without its extension; a dot would let a rename change the type
-            if (!isDirectory && name.contains("."))
-                return RenameResult.INVALID_NAME;
-            if (!isDirectory) {
-                String existingName = fileRepo.getItemName(userId, fileId);
-                String existingExtension = getFileExtension(existingName);
-                if (existingExtension != null
-                        && (name.codePointCount(0, name.length()) + existingExtension.codePointCount(0, existingExtension.length()) > 255))
-                    return RenameResult.INVALID_NAME;
-            }
-
-            if (!fileRepo.renameItem(userId, fileId, name))
-                return RenameResult.FILE_NOT_FOUND;
-
-            return RenameResult.RENAMED;
-        }
-        catch (SQLException e) {
-            if ("23505".equals(e.getSQLState()))
-                return RenameResult.ALREADY_EXISTS;
-            // 22001 = string_data_right_truncation: the name plus extension is longer than the column allows
-            if ("22001".equals(e.getSQLState()))
-                return RenameResult.INVALID_NAME;
-            throw e;
-        }
-    }
-
-    // Removes leftovers of failed or interrupted uploads: temporary upload files, and stored files without
-    // a database row (a file is moved into place before its row is inserted). Only files older than
-    // olderThan are touched, so uploads in progress are never affected
-    public int deleteStaleUploadArtifacts(Instant olderThan) throws SQLException, IOException {
-        Path storagePath = config.getStoragePath();
-        if (Files.notExists(storagePath))
-            return 0;
-        if (!Files.isDirectory(storagePath))
-            throw new IOException("Storage path is not a directory: " + storagePath);
-
-        Set<String> storedFileKeys = fileRepo.getStoredFileKeys();
-        int deletedFiles = 0;
-
-        try (var files = Files.list(storagePath)) {
-            try {
-                var iterator = files.iterator();
-                while (iterator.hasNext()) {
-                    Path file = iterator.next();
-                    String fileName = file.getFileName().toString();
-                    boolean temporaryUpload = fileName.startsWith(".upload-") && fileName.endsWith(".tmp");
-                    
-                    if (!temporaryUpload && !STORED_UPLOAD_FILE_NAME.matcher(fileName).matches())
-                        continue;
-                    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
-                        continue;
-                    if (!Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(olderThan))
-                        continue;
-                    if (!temporaryUpload && storedFileKeys.contains(fileName))
-                        continue;
-
-                    if (Files.deleteIfExists(file))
-                        deletedFiles++;
-                }
-            }
-            catch (UncheckedIOException e) {
-                throw e.getCause();
-            }
-        }
-
-        return deletedFiles;
-    }
-
-    // Thumbnails are touched on every use, so this removes only ones not served since olderThan
-    public int deleteExpiredThumbnails(Instant olderThan) throws IOException {
         Path storagePath = config.getStoragePath();
         Path thumbnailDirectory = storagePath.resolve(".thumbnails");
-
-        int deletedFiles = 0;
-        
-        if (Files.notExists(thumbnailDirectory, LinkOption.NOFOLLOW_LINKS))
-            return deletedFiles;
-        if (!Files.isDirectory(thumbnailDirectory, LinkOption.NOFOLLOW_LINKS))
-            throw new IOException("Thumbnail cache path is not a directory: " + thumbnailDirectory);
-
-        try (var thumbnails = Files.list(thumbnailDirectory)) {
+        for (FileRepository.PurgedFile file : files) {
             try {
-                var iterator = thumbnails.iterator();
-                while (iterator.hasNext()) {
-                    Path thumbnail = iterator.next();
-                    String fileName = thumbnail.getFileName().toString();
-
-                    if (!CACHED_THUMBNAIL_FILE_NAME.matcher(fileName).matches())
-                        continue;
-                    if (!Files.isRegularFile(thumbnail, LinkOption.NOFOLLOW_LINKS))
-                        continue;
-                    if (!Files.getLastModifiedTime(thumbnail, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(olderThan))
-                        continue;
-
-                    if (Files.deleteIfExists(thumbnail))
-                        deletedFiles++;
-                }
+                if (file.storageKey() != null && STORED_UPLOAD_FILE_NAME.matcher(file.storageKey()).matches())
+                    Files.deleteIfExists(storagePath.resolve(file.storageKey()));
+                Files.deleteIfExists(thumbnailDirectory.resolve(file.id() + ".jpg"));
             }
-            catch (UncheckedIOException e) {
-                throw e.getCause();
+            catch (IOException e) {
+                System.err.println("Delete purged file error: " + e);
             }
-        }
-
-        return deletedFiles;
-    }
-
-    public UploadResult uploadFile(
-            String username,
-            Long requestedFolderId,
-            String relativePath,
-            InputStream content,
-            int contentLength,
-            String mimeType,
-            Instant clientModifiedAt
-    ) throws SQLException, IOException {
-        Instant modifiedAt = clientModifiedAt;
-        if (relativePath == null || relativePath.isEmpty() || contentLength < 0 || contentLength > config.getMaxUploadFileSize())
-            return UploadResult.INVALID_PATH;
-
-        String[] pathSegments = relativePath.split("/", -1);
-        if (pathSegments.length == 0 || pathSegments.length > 100)
-            return UploadResult.INVALID_PATH;
-
-        List<String> directoryNames = new ArrayList<>();
-        for (int i = 0; i < pathSegments.length - 1; i++) {
-            if (!validateName(pathSegments[i]))
-                return UploadResult.INVALID_PATH;
-            directoryNames.add(pathSegments[i]);
-        }
-
-        String fileName = pathSegments[pathSegments.length - 1];
-        if (!validateName(fileName))
-            return UploadResult.INVALID_PATH;
-
-        Long userId = userRepo.getUserIdByUsername(username);
-        if (userId == null)
-            return UploadResult.PARENT_NOT_FOUND;
-
-        Long folderId = requestedFolderId == null ? fileRepo.getRootFolderId(userId) : requestedFolderId;
-        if (folderId == null)
-            return UploadResult.PARENT_NOT_FOUND;
-
-        String storageKey = UUID.randomUUID() + getStorageExtension(fileName);
-        Path temporaryFile = null;
-        Path storedFile = null;
-        String storedMimeType;
-
-        try {
-            Files.createDirectories(config.getStoragePath());
-            // Write the body to a temporary file, then move it to its final name before the database insert.
-            // If the insert fails the stored file is deleted again; if the server dies in between, the daily
-            // stale upload cleanup removes it
-            temporaryFile = Files.createTempFile(config.getStoragePath(), ".upload-", ".tmp");
-            try (OutputStream output = Files.newOutputStream(temporaryFile)) {
-                copyExact(content, output, contentLength);
-            }
-            storedMimeType = detectMimeType(temporaryFile, fileName, mimeType);
-            Instant captureTime = readCaptureTime(temporaryFile, storedMimeType);
-            if (captureTime != null)
-                modifiedAt = captureTime;
-
-            storedFile = config.getStoragePath().resolve(storageKey);
-            try {
-                Files.move(temporaryFile, storedFile, StandardCopyOption.ATOMIC_MOVE);
-            }
-            catch (AtomicMoveNotSupportedException e) {
-                Files.move(temporaryFile, storedFile);
-            }
-            temporaryFile = null;
-
-            FileRepository.UploadResult repositoryResult = fileRepo.uploadFile(
-                    userId,
-                    folderId,
-                    directoryNames,
-                    fileName,
-                    contentLength,
-                    storedMimeType,
-                    storageKey,
-                    modifiedAt
-            );
-            if (repositoryResult != FileRepository.UploadResult.UPLOADED) {
-                Files.deleteIfExists(storedFile);
-                return switch (repositoryResult) {
-                    case ALREADY_EXISTS -> UploadResult.ALREADY_EXISTS;
-                    case PARENT_NOT_FOUND -> UploadResult.PARENT_NOT_FOUND;
-                    case UPLOADED -> throw new IllegalStateException("Unexpected upload result");
-                };
-            }
-
-            return UploadResult.UPLOADED;
-        }
-        catch (SQLException | IOException e) {
-            if (storedFile != null) {
-                try {
-                    Files.deleteIfExists(storedFile);
-                }
-                catch (IOException cleanupError) {
-                    e.addSuppressed(cleanupError);
-                }
-            }
-            throw e;
-        }
-        finally {
-            if (temporaryFile != null)
-                Files.deleteIfExists(temporaryFile);
         }
     }
 
