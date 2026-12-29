@@ -120,19 +120,21 @@ body {
     stroke-linejoin: round;
 }
 
-#password-hidden-icon {
+/* Like the grid/list toggle, the icon shows the state a press switches to: the open eye while the password is
+   hidden, the struck-through eye while it is shown */
+#password-visible-icon {
     display: block;
 }
 
-#password-visible-icon {
-    display: none;
-}
-
-#password-toggle.is-visible #password-hidden-icon {
+#password-hidden-icon {
     display: none;
 }
 
 #password-toggle.is-visible #password-visible-icon {
+    display: none;
+}
+
+#password-toggle.is-visible #password-hidden-icon {
     display: block;
 }
 
