@@ -32,11 +32,12 @@ public class SessionRepository {
     }
 
     public String getUsernameBySessionIdHash(String sessionIdHash) throws SQLException {
+        // Expired sessions are only deleted by the daily cleanup, so the lookup must skip them itself
         String sql = """
                 SELECT users.username
                 FROM sessions
                 JOIN users ON users.id = sessions.user_id
-                WHERE sessions.session_id_hash = ?
+                WHERE sessions.session_id_hash = ? AND sessions.expires_at > CURRENT_TIMESTAMP
                 """;
 
         try (Connection connection = database.getConnection();

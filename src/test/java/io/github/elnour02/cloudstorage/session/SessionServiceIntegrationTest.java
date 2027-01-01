@@ -73,6 +73,15 @@ class SessionServiceIntegrationTest extends DatabaseIntegrationTest {
     }
 
     @Test
+    void anExpiredSessionIsRejectedBeforeTheCleanupDeletesIt() throws Exception {
+        String session = sessions.createSession("alice", false);
+        execute("UPDATE sessions SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 minute'");
+
+        assertNull(sessions.getUsername(session));
+        assertFalse(sessions.validateSession(session));
+    }
+
+    @Test
     void cleanupDeletesOnlyExpiredSessions() throws Exception {
         String expired = sessions.createSession("alice", false);
         String current = sessions.createSession("alice", false);
