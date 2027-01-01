@@ -137,6 +137,27 @@ loginForm.addEventListener("submit", async (event) => {
     }
 });
 
+// Up and down arrows move between the text fields; the confirm field only counts while it is shown (register mode).
+// Modified arrows keep their usual text-selection behavior
+loginForm.addEventListener("keydown", (event) => {
+    if ((event.key !== "ArrowUp" && event.key !== "ArrowDown")
+        || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing)
+        return;
+
+    const fields = [usernameInput, passwordInput, confirmPasswordInput].filter((field) => !field.closest("[hidden]"));
+    const index = fields.indexOf(event.target);
+    if (index === -1)
+        return;
+
+    const next = fields[index + (event.key === "ArrowDown" ? 1 : -1)];
+    if (!next)
+        return;
+
+    event.preventDefault();
+    next.focus();
+    next.setSelectionRange(next.value.length, next.value.length);
+});
+
 usernameInput.addEventListener("input", updateInputValidation);
 passwordInput.addEventListener("input", updateInputValidation);
 confirmPasswordInput.addEventListener("input", updateInputValidation);
