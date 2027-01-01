@@ -655,19 +655,6 @@ class FileServiceTest {
         assertTrue(cutoff.getValue().isBefore(Instant.now().minus(FileService.TRASH_RETENTION).plusSeconds(1)));
     }
 
-    @Test
-    void restoredNamesKeepExtensionAndFitLimit() {
-        assertEquals("report.pdf", FileRepository.getRestoredName("report.pdf", false, 0));
-        assertEquals("report (1).pdf", FileRepository.getRestoredName("report.pdf", false, 1));
-        assertEquals("archive.tar (2).gz", FileRepository.getRestoredName("archive.tar.gz", false, 2));
-        assertEquals("photos.2024 (1)", FileRepository.getRestoredName("photos.2024", true, 1));
-        assertEquals(".env (1)", FileRepository.getRestoredName(".env", false, 1));
-        String longName = "a".repeat(255);
-        String restored = FileRepository.getRestoredName(longName, true, 12);
-        assertEquals(255, restored.length());
-        assertTrue(restored.endsWith(" (12)"));
-    }
-
     // Minimal JPEG: SOI, APP1 Exif segment (big-endian TIFF with IFD0 -> Exif SubIFD holding
     // DateTimeOriginal and OffsetTimeOriginal), EOI
     private static byte[] jpegWithExifDateOriginal(String dateTime, String offset) {

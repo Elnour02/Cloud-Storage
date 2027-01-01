@@ -104,10 +104,21 @@ class FileServiceIntegrationTest extends DatabaseIntegrationTest {
     }
 
     @Test
-    void uploadWhereAFileHasTheNameOfAFolderInThePathIsRefused() throws Exception {
+    void uploadCreatesAFolderInItsPathNextToAFileOfTheSameName() throws Exception {
         assertUploaded(upload("Docs", "a file named Docs"));
+        assertUploaded(upload("Docs/a.txt", "a"));
 
-        assertEquals(FileService.UploadResult.ALREADY_EXISTS, upload("Docs/a.txt", "a"));
+        long docsFolder = queryLong("SELECT id FROM files WHERE parent_id = ? AND name = 'Docs' AND is_directory", rootId);
+        assertEquals(docsFolder, parentOf(idOf("a.txt")));
+        assertEquals(List.of("Docs", "Docs"), namesIn(rootId));
+    }
+
+    @Test
+    void uploadOfAFileNamedLikeAFolderIsAllowed() throws Exception {
+        assertEquals(FileService.FolderCreationResult.CREATED, fileService.createFolder(USER, rootId, "notes"));
+
+        assertUploaded(upload("notes", "text"));
+        assertEquals(List.of("notes", "notes"), namesIn(rootId));
     }
 
     @Test
@@ -127,6 +138,24 @@ class FileServiceIntegrationTest extends DatabaseIntegrationTest {
         long work = idOf("Work");
         assertEquals(FileService.FolderCreationResult.CREATED, fileService.createFolder(USER, work, "Inner"));
         assertEquals(List.of("Inner"), namesIn(work));
+    }
+
+    @Test
+    void createFolderAllowsTheNameOfAFileInTheSameFolder() throws Exception {
+        assertUploaded(upload("notes", "text"));
+
+        assertEquals(FileService.FolderCreationResult.CREATED, fileService.createFolder(USER, rootId, "notes"));
+        assertEquals(2, queryLong("SELECT COUNT(*) FROM files WHERE parent_id = ? AND name = 'notes'", rootId));
+    }
+
+    @Test
+    void createFolderInAMissingOrTrashedFolderIsRefused() throws Exception {
+        assertEquals(FileService.FolderCreationResult.CREATED, fileService.createFolder(USER, rootId, "Old"));
+        long old = idOf("Old");
+        assertTrue(fileService.trashItem(USER, old));
+
+        assertEquals(FileService.FolderCreationResult.PARENT_NOT_FOUND, fileService.createFolder(USER, old, "Inner"));
+        assertEquals(0, queryLong("SELECT COUNT(*) FROM files WHERE name = 'Inner'"));
     }
 
     @Test
@@ -408,6 +437,37 @@ class FileServiceIntegrationTest extends DatabaseIntegrationTest {
     }
 
     @Test
+    void restoringAFolderNextToAFileOfTheSameNameKeepsItsName() throws Exception {
+        assertEquals(FileService.FolderCreationResult.CREATED, fileService.createFolder(USER, rootId, "notes"));
+        long folder = idOf("notes");
+        assertTrue(fileService.trashItem(USER, folder));
+        assertUploaded(upload("notes", "text"));
+
+        assertEquals(FileService.RestoreResult.RESTORED, fileService.restoreItem(USER, folder));
+
+        assertEquals("notes", PostgresTestDatabase.queryString("SELECT name FROM files WHERE id = ?", folder));
+        assertEquals(List.of("notes", "notes"), namesIn(rootId));
+    }
+
+    @Test
+    void restoredNamesKeepTheExtensionAndFitTheNameLimit() throws Exception {
+        assertEquals("report.pdf", numberedName("report.pdf", false, 0));
+        assertEquals("report (1).pdf", numberedName("report.pdf", false, 1));
+        assertEquals("archive.tar (2).gz", numberedName("archive.tar.gz", false, 2));
+        assertEquals("photos.2024 (1)", numberedName("photos.2024", true, 1));
+        assertEquals(".env (1)", numberedName(".env", false, 1));
+        assertEquals("draft. (1)", numberedName("draft.", false, 1));
+
+        String restored = numberedName("a".repeat(255), true, 12);
+        assertEquals(255, restored.length());
+        assertTrue(restored.endsWith(" (12)"));
+        
+        String restoredFile = numberedName("a".repeat(251) + ".txt", false, 3);
+        assertEquals(255, restoredFile.length());
+        assertTrue(restoredFile.endsWith(" (3).txt"));
+    }
+
+    @Test
     void restoringSomethingNotInTheTrashIsNotFound() throws Exception {
         assertUploaded(upload("Docs/a.txt", "a"));
         long a = idOf("a.txt");
@@ -623,6 +683,10 @@ class FileServiceIntegrationTest extends DatabaseIntegrationTest {
 
     static void assertUploaded(FileService.UploadResult result) {
         assertEquals(FileService.UploadResult.UPLOADED, result);
+    }
+
+    static String numberedName(String name, boolean directory, int number) throws Exception {
+        return PostgresTestDatabase.queryString("SELECT numbered_name(?, ?, ?)", name, directory, number);
     }
 
 }
