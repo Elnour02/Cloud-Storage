@@ -718,9 +718,11 @@ export async function loadTrash(fileListBody, getCurrentSection, getFileSort, ha
         if (!response.ok)
             throw new Error(`Trash request failed with status ${response.status}`);
 
-        const items = await response.json();
-        if (!Array.isArray(items))
-            throw new Error("The trash response was not an array");
+        const trash = await response.json();
+        const items = trash?.items;
+        const retentionDays = trash?.retentionDays;
+        if (!Array.isArray(items) || !Number.isInteger(retentionDays) || retentionDays <= 0)
+            throw new Error("The trash response was invalid");
 
         if (getCurrentSection() !== "trash")
             return;
@@ -728,7 +730,8 @@ export async function loadTrash(fileListBody, getCurrentSection, getFileSort, ha
         handlers.onTrashLoaded?.(items.length);
 
         if (items.length === 0) {
-            showFileListMessage(fileListBody, "The trash is empty\nDeleted files and folders stay here for 30 days");
+            const period = retentionDays === 1 ? "1 day" : `${retentionDays} days`;
+            showFileListMessage(fileListBody, `The trash is empty\nDeleted files and folders stay here for ${period}`);
             return;
         }
 

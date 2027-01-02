@@ -51,8 +51,10 @@ public class RequestHandler {
             ArrayList<String> request = new ArrayList<>();
             
             String line;
-            int contentLength = 0;
+            long contentLength = 0;
 
+            // No size limits here: nginx rejects request lines and headers over its large_client_header_buffers
+            // (by default 8 KiB a line, 32 KiB in all) before they reach the app
             while ((line = readHttpLine(is)) != null) {
                 if (line.isEmpty())
                     break;
@@ -60,7 +62,7 @@ public class RequestHandler {
                 request.add(line);
 
                 if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) 
-                    contentLength = Integer.parseInt(line.substring("content-length:".length()).trim());
+                    contentLength = Long.parseLong(line.substring("content-length:".length()).trim());
             }
 
             if (request.isEmpty()) {
@@ -340,7 +342,11 @@ public class RequestHandler {
 
             try {
                 String username = sessionServ.getUsername(getCookieValue(request));
-                responseServ.sendTextResponse(os, "200 OK", Jsoner.serialize(fileServ.getTrash(username)), "application/json");
+                // The retention comes with the items so the page can say how long deleted items are kept
+                JsonObject trash = new JsonObject();
+                trash.put("retentionDays", fileServ.getTrashRetentionDays());
+                trash.put("items", fileServ.getTrash(username));
+                responseServ.sendTextResponse(os, "200 OK", Jsoner.serialize(trash), "application/json");
             }
             catch (SQLException e) {
                 System.err.println("Load trash error: " + e);
@@ -384,7 +390,7 @@ public class RequestHandler {
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
     }
 
-    void handlePost(InputStream is, OutputStream os, String path, int contentLength, ArrayList<String> request) throws IOException {
+    void handlePost(InputStream is, OutputStream os, String path, long contentLength, ArrayList<String> request) throws IOException {
         if (contentLength < 0) {
             responseServ.sendTextResponse(os, "400 Bad Request", "Invalid content length", "text/plain");
             return;
@@ -663,7 +669,7 @@ public class RequestHandler {
             responseServ.sendTextResponse(os, "404 Not Found", "Not Found", "text/plain");
     }
 
-    void handlePatch(InputStream is, OutputStream os, String path, int contentLength, ArrayList<String> request) throws IOException {
+    void handlePatch(InputStream is, OutputStream os, String path, long contentLength, ArrayList<String> request) throws IOException {
         if (contentLength < 0) {
             responseServ.sendTextResponse(os, "400 Bad Request", "Invalid content length", "text/plain");
             return;
@@ -904,9 +910,15 @@ public class RequestHandler {
                 || path.equals("/shared") || path.equals("/shared/");
     }
 
-    // Reads the whole body as a JSON object. On failure it sends a 400 response and returns null
-    private JsonObject readJsonBody(InputStream is, OutputStream os, int contentLength) throws IOException {
-        byte[] payloadBytes = is.readNBytes(contentLength);
+    // Reads the whole body as a JSON object. On failure it sends a 400 or 413 response and returns null
+    private JsonObject readJsonBody(InputStream is, OutputStream os, long contentLength) throws IOException {
+        // Checked before anything is read, so an oversized body never reaches memory
+        if (contentLength > config.getMaxJsonBodySize()) {
+            responseServ.sendTextResponse(os, "413 Content Too Large", "Request body too large", "text/plain");
+            return null;
+        }
+
+        byte[] payloadBytes = is.readNBytes((int) contentLength);
         if (payloadBytes.length != contentLength) {
             responseServ.sendTextResponse(os, "400 Bad Request", "Incomplete request body", "text/plain");
             return null;

@@ -20,7 +20,10 @@ services:
 
   app:
     platform: linux/amd64
-    build: .
+    build:
+      context: .
+      args:
+        PORT: ${PORT:?Set PORT in .env}
     env_file: .env
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/cloud_storage
@@ -29,7 +32,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "${PORT:-8080}:${PORT:-8080}"
+      - "${PORT:?Set PORT in .env}:${PORT:?Set PORT in .env}"
     volumes:
       - type: bind
         source: ${STORAGE_HOST_PATH:?Set STORAGE_HOST_PATH in .env}
@@ -42,6 +45,7 @@ services:
       context: ./nginx
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      APP_PORT: ${PORT:?Set PORT in .env}
     depends_on:
       - app
     ports:

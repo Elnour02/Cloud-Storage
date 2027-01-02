@@ -94,8 +94,6 @@ public class FileService {
         }
     }
 
-    public static final Duration TRASH_RETENTION = Duration.ofDays(30);
-
     // Names this service gives stored files (UUID plus optional extension); cleanup never deletes anything else
     private static final Pattern STORED_UPLOAD_FILE_NAME =
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:\\.[A-Za-z0-9]{1,32})?");
@@ -109,6 +107,7 @@ public class FileService {
     // Thumbnail generations in progress, so concurrent requests for one file share a single ffmpeg run
     private final ConcurrentHashMap<Path, CompletableFuture<Path>> thumbnailRequests;
     private final Semaphore thumbnailPermits;
+    private final Duration trashRetention;
 
     public FileService(FileRepository fileRepo, UserRepository userRepo, Config config) {
         this.fileRepo = fileRepo;
@@ -116,6 +115,7 @@ public class FileService {
         this.config = config;
         this.tika = new Tika();
         thumbnailRequests = new ConcurrentHashMap<>();
+        trashRetention = Duration.ofDays(config.getTrashRetentionDays());
         int cpuCores = Math.min(new SystemInfo().getHardware().getProcessor().getPhysicalProcessorCount(), Runtime.getRuntime().availableProcessors());
         // ffmpeg is CPU-heavy, so at most half the cores generate thumbnails at once
         int maxConcurrentThumbnails = Math.max(1, cpuCores / 2);
@@ -155,7 +155,7 @@ public class FileService {
             Long requestedFolderId,
             String relativePath,
             InputStream content,
-            int contentLength,
+            long contentLength,
             String mimeType,
             Instant clientModifiedAt
     ) throws SQLException, IOException {
@@ -436,6 +436,10 @@ public class FileService {
         }
     }
 
+    public long getTrashRetentionDays() {
+        return trashRetention.toDays();
+    }
+
     public boolean trashItem(String username, long fileId) throws SQLException {
         Long userId = userRepo.getUserIdByUsername(username);
         return userId != null && fileRepo.trashItem(userId, fileId);
@@ -457,7 +461,7 @@ public class FileService {
             jsonItem.put("isDirectory", file.isDirectory());
             jsonItem.put("modifiedAt", file.getModifiedAt().toString());
             jsonItem.put("trashedAt", item.trashedAt().toString());
-            jsonItem.put("expiresAt", item.trashedAt().plus(TRASH_RETENTION).toString());
+            jsonItem.put("expiresAt", item.trashedAt().plus(trashRetention).toString());
             items.add(jsonItem);
         }
         return items;
@@ -497,9 +501,9 @@ public class FileService {
         return result.purgedItems();
     }
 
-    // Daily job: permanently deletes trash entries older than TRASH_RETENTION, one user at a time
+    // Daily job: permanently deletes trash entries older than the trash retention, one user at a time
     public int purgeExpiredTrash() throws SQLException {
-        Instant trashedBefore = Instant.now().minus(TRASH_RETENTION);
+        Instant trashedBefore = Instant.now().minus(trashRetention);
         int purgedItems = 0;
         for (long userId : fileRepo.getUserIdsWithTrashBefore(trashedBefore)) {
             FileRepository.PurgeResult result = fileRepo.purgeTrash(userId, null, trashedBefore);
@@ -868,9 +872,9 @@ public class FileService {
         return null;
     }
 
-    private void copyExact(InputStream input, OutputStream output, int contentLength) throws IOException {
+    private void copyExact(InputStream input, OutputStream output, long contentLength) throws IOException {
         byte[] buffer = new byte[8192];
-        int remaining = contentLength;
+        long remaining = contentLength;
         while (remaining > 0) {
             int bytesRead = input.read(buffer, 0, (int) Math.min(buffer.length, remaining));
             if (bytesRead == -1)

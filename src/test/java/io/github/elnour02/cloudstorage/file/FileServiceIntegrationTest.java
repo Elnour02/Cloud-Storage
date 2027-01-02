@@ -49,7 +49,8 @@ class FileServiceIntegrationTest extends DatabaseIntegrationTest {
     void setUp() throws Exception {
         config = mock(Config.class);
         when(config.getStoragePath()).thenReturn(storage);
-        when(config.getMaxUploadFileSize()).thenReturn(10_000_000);
+        when(config.getMaxUploadFileSize()).thenReturn(10_000_000L);
+        when(config.getTrashRetentionDays()).thenReturn(7);
 
         fileRepository = new FileRepository(database);
         fileService = new FileService(fileRepository, new UserRepository(database), config);
@@ -573,7 +574,7 @@ class FileServiceIntegrationTest extends DatabaseIntegrationTest {
         assertEquals(List.of("second.txt", "first.txt"), trashNames());
         for (Map<String, Object> item : fileService.getTrash(USER)) {
             OffsetDateTime trashedAt = OffsetDateTime.parse((String) item.get("trashedAt"));
-            assertEquals(trashedAt.plusDays(30).toInstant(), OffsetDateTime.parse((String) item.get("expiresAt")).toInstant());
+            assertEquals(trashedAt.plusDays(7).toInstant(), OffsetDateTime.parse((String) item.get("expiresAt")).toInstant());
         }
     }
 

@@ -1,7 +1,7 @@
 package io.github.elnour02.cloudstorage.server;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -24,6 +24,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.ArgumentCaptor;
+
+import com.github.cliftonlabs.json_simple.JsonArray;
+import com.github.cliftonlabs.json_simple.JsonObject;
+import com.github.cliftonlabs.json_simple.Jsoner;
 import org.junit.jupiter.api.Test;
 
 import io.github.elnour02.cloudstorage.auth.AuthService;
@@ -40,6 +45,8 @@ class RequestHandlerTest {
     private FileService files;
     private RequestHandler handler;
 
+    private static final int MAX_JSON_BODY_SIZE = 64 * 1024;
+
     @BeforeEach
     void setUp() {
         config = mock(Config.class);
@@ -48,6 +55,7 @@ class RequestHandlerTest {
         session = mock(SessionService.class);
         files = mock(FileService.class);
         when(config.getHttpsEnabled()).thenReturn(true);
+        when(config.getMaxJsonBodySize()).thenReturn(MAX_JSON_BODY_SIZE);
         handler = new RequestHandler(config, response, auth, session, files);
     }
 
@@ -599,13 +607,13 @@ class RequestHandlerTest {
         ArrayList<String> request = new ArrayList<>();
         request.add("Cookie: SESSION_ID=abc");
         when(session.validateSession("abc")).thenReturn(true);
-        when(config.getMaxUploadFileSize()).thenReturn(10);
+        when(config.getMaxUploadFileSize()).thenReturn(10L);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handlePost(new ByteArrayInputStream(new byte[11]), output, "/api/files/upload", 11, request);
 
         verify(response).sendTextResponse(output, "413 Content Too Large", "File exceeds the configured upload size limit", "text/plain");
-        verify(files, never()).uploadFile(anyString(), nullable(Long.class), any(), any(), anyInt(), nullable(String.class), nullable(Instant.class));
+        verify(files, never()).uploadFile(anyString(), nullable(Long.class), any(), any(), anyLong(), nullable(String.class), nullable(Instant.class));
     }
 
     @Test
@@ -614,13 +622,13 @@ class RequestHandlerTest {
         request.add("Cookie: SESSION_ID=abc");
         request.add("X-Upload-Path: %");
         when(session.validateSession("abc")).thenReturn(true);
-        when(config.getMaxUploadFileSize()).thenReturn(100);
+        when(config.getMaxUploadFileSize()).thenReturn(100L);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);
 
         verify(response).sendTextResponse(output, "400 Bad Request", "Invalid upload path", "text/plain");
-        verify(files, never()).uploadFile(anyString(), nullable(Long.class), any(), any(), anyInt(), nullable(String.class), nullable(Instant.class));
+        verify(files, never()).uploadFile(anyString(), nullable(Long.class), any(), any(), anyLong(), nullable(String.class), nullable(Instant.class));
     }
 
     @Test
@@ -630,8 +638,8 @@ class RequestHandlerTest {
         request.add("x-upload-path: file.txt");
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
-        when(config.getMaxUploadFileSize()).thenReturn(100);
-        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null), eq(null))).thenThrow(new SQLException("database unavailable"));
+        when(config.getMaxUploadFileSize()).thenReturn(100L);
+        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1L), eq(null), eq(null))).thenThrow(new SQLException("database unavailable"));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);
@@ -658,8 +666,8 @@ class RequestHandlerTest {
     void uploadPassesClientModifiedTimeAndIgnoresInvalidOrFutureValues() throws Exception {
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
-        when(config.getMaxUploadFileSize()).thenReturn(100);
-        when(files.uploadFile(anyString(), nullable(Long.class), any(), any(), anyInt(), nullable(String.class), nullable(Instant.class)))
+        when(config.getMaxUploadFileSize()).thenReturn(100L);
+        when(files.uploadFile(anyString(), nullable(Long.class), any(), any(), anyLong(), nullable(String.class), nullable(Instant.class)))
                 .thenReturn(FileService.UploadResult.UPLOADED);
 
         String[] headerValues = { "1700000000000", "not-a-number", "-5", String.valueOf(Instant.now().plusSeconds(3600).toEpochMilli()) };
@@ -672,8 +680,59 @@ class RequestHandlerTest {
 
             handler.handlePost(new ByteArrayInputStream(new byte[1]), new ByteArrayOutputStream(), "/api/files/upload", 1, request);
 
-            verify(files).uploadFile(eq("alice"), eq(null), eq("file" + i + ".txt"), any(), eq(1), eq(null), eq(expected[i]));
+            verify(files).uploadFile(eq("alice"), eq(null), eq("file" + i + ".txt"), any(), eq(1L), eq(null), eq(expected[i]));
         }
+    }
+
+    @Test
+    void uploadAcceptsSizesPastTheIntRange() throws Exception {
+        long tenGibibytes = 10L * 1024 * 1024 * 1024;
+        ArrayList<String> request = signedInRequest();
+        request.add("X-Upload-Path: big.bin");
+        when(config.getMaxUploadFileSize()).thenReturn(tenGibibytes);
+        when(files.uploadFile(anyString(), nullable(Long.class), any(), any(), anyLong(), nullable(String.class), nullable(Instant.class)))
+                .thenReturn(FileService.UploadResult.UPLOADED);
+
+        ByteArrayOutputStream uploaded = new ByteArrayOutputStream();
+        handler.handlePost(new ByteArrayInputStream(new byte[0]), uploaded, "/api/files/upload", tenGibibytes, request);
+        verify(files).uploadFile(eq("alice"), eq(null), eq("big.bin"), any(), eq(tenGibibytes), eq(null), eq(null));
+        verify(response).sendTextResponse(uploaded, "201 Created", "Uploaded", "text/plain");
+
+        ByteArrayOutputStream tooLarge = new ByteArrayOutputStream();
+        handler.handlePost(new ByteArrayInputStream(new byte[0]), tooLarge, "/api/files/upload", tenGibibytes + 1, request);
+        verify(response).sendTextResponse(tooLarge, "413 Content Too Large", "File exceeds the configured upload size limit", "text/plain");
+    }
+
+    @Test
+    void jsonBodiesOverTheCapAreRejectedBeforeBeingReadOrAuthenticated() throws Exception {
+        for (String path : new String[] { "/api/auth/login", "/api/auth/register", "/api/files/create" }) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            ByteArrayInputStream body = new ByteArrayInputStream(new byte[MAX_JSON_BODY_SIZE + 1]);
+
+            handler.handlePost(body, output, path, MAX_JSON_BODY_SIZE + 1, new ArrayList<>());
+
+            verify(response).sendTextResponse(output, "413 Content Too Large", "Request body too large", "text/plain");
+            assertEquals(MAX_JSON_BODY_SIZE + 1, body.available(), path + " read the body");
+        }
+
+        ByteArrayOutputStream patch = new ByteArrayOutputStream();
+        handler.handlePatch(new ByteArrayInputStream(new byte[0]), patch, "/api/files/5", 10L * 1024 * 1024 * 1024, new ArrayList<>());
+        verify(response).sendTextResponse(patch, "413 Content Too Large", "Request body too large", "text/plain");
+        verify(session, never()).validateSession(any());
+    }
+
+    @Test
+    void jsonBodyAtTheCapIsAccepted() throws Exception {
+        // A valid JSON object padded with spaces to exactly the cap
+        String json = "{}" + " ".repeat(MAX_JSON_BODY_SIZE - 2);
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        when(auth.login(null, null)).thenReturn(AuthService.AuthResult.INVALID_INPUT);
+
+        handler.handlePost(new ByteArrayInputStream(bytes), output, "/api/auth/login", bytes.length, new ArrayList<>());
+
+        // Read and parsed, then rejected for its missing credentials rather than for its size
+        verify(response).sendTextResponse(output, "401 Unauthorized", "Username and/or password is incorrect", "text/plain");
     }
 
     @Test
@@ -683,8 +742,8 @@ class RequestHandlerTest {
         request.add("X-Upload-Path: file.txt");
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
-        when(config.getMaxUploadFileSize()).thenReturn(100);
-        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null), eq(null))).thenThrow(new IOException("disk unavailable"));
+        when(config.getMaxUploadFileSize()).thenReturn(100L);
+        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1L), eq(null), eq(null))).thenThrow(new IOException("disk unavailable"));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);
@@ -699,8 +758,8 @@ class RequestHandlerTest {
         request.add("X-Upload-Path: file.txt");
         when(session.validateSession("abc")).thenReturn(true);
         when(session.getUsername("abc")).thenReturn("alice");
-        when(config.getMaxUploadFileSize()).thenReturn(100);
-        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1), eq(null), eq(null))).thenThrow(new EOFException("missing bytes"));
+        when(config.getMaxUploadFileSize()).thenReturn(100L);
+        when(files.uploadFile(eq("alice"), eq(null), eq("file.txt"), any(), eq(1L), eq(null), eq(null))).thenThrow(new EOFException("missing bytes"));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handlePost(new ByteArrayInputStream(new byte[1]), output, "/api/files/upload", 1, request);
@@ -760,11 +819,16 @@ class RequestHandlerTest {
     void getTrashReturnsJson() throws Exception {
         ArrayList<String> request = signedInRequest();
         when(files.getTrash("alice")).thenReturn(new ArrayList<>());
+        when(files.getTrashRetentionDays()).thenReturn(7L);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         handler.handleGet(output, "/api/trash", request);
 
-        verify(response).sendTextResponse(output, "200 OK", "[]", "application/json");
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(response).sendTextResponse(eq(output), eq("200 OK"), body.capture(), eq("application/json"));
+        JsonObject trash = (JsonObject) Jsoner.deserialize(body.getValue());
+        assertEquals(new java.math.BigDecimal(7), trash.get("retentionDays"));
+        assertEquals(new JsonArray(), trash.get("items"));
     }
 
     @Test

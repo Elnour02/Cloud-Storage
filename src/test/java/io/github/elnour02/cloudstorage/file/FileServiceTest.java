@@ -59,6 +59,7 @@ class FileServiceTest {
         fileRepository = mock(FileRepository.class);
         userRepository = mock(UserRepository.class);
         config = mock(Config.class);
+        when(config.getTrashRetentionDays()).thenReturn(7);
         fileService = new FileService(fileRepository, userRepository, config);
     }
 
@@ -208,7 +209,7 @@ class FileServiceTest {
 
     @Test
     void uploadFileRejectsInvalidPathsAndSizesBeforeLookups(@TempDir Path tempDir) throws Exception {
-        when(config.getMaxUploadFileSize()).thenReturn(10);
+        when(config.getMaxUploadFileSize()).thenReturn(10L);
 
         assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, null, new ByteArrayInputStream(new byte[0]), 0, null, null));
         assertEquals(FileService.UploadResult.INVALID_PATH, fileService.uploadFile("alice", 1L, "", new ByteArrayInputStream(new byte[0]), 0, null, null));
@@ -225,7 +226,7 @@ class FileServiceTest {
     void uploadFileWritesAndStoresFileAndReturnsUploaded(@TempDir Path tempDir) throws Exception {
         byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
         Instant modifiedAt = Instant.parse("2023-11-14T22:13:20Z");
-        when(config.getMaxUploadFileSize()).thenReturn(100);
+        when(config.getMaxUploadFileSize()).thenReturn(100L);
         when(config.getStoragePath()).thenReturn(tempDir);
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
@@ -244,7 +245,7 @@ class FileServiceTest {
     @Test
     void uploadFilePrefersExifCaptureTimeOverClientModifiedTime(@TempDir Path tempDir) throws Exception {
         byte[] bytes = jpegWithExifDateOriginal("2023:06:15 14:30:00", "+02:00");
-        when(config.getMaxUploadFileSize()).thenReturn(1000);
+        when(config.getMaxUploadFileSize()).thenReturn(1000L);
         when(config.getStoragePath()).thenReturn(tempDir);
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
@@ -261,7 +262,7 @@ class FileServiceTest {
 
     @Test
     void uploadFileThrowsAndCleansTemporaryFileForIncompleteInput(@TempDir Path tempDir) throws Exception {
-        when(config.getMaxUploadFileSize()).thenReturn(100);
+        when(config.getMaxUploadFileSize()).thenReturn(100L);
         when(config.getStoragePath()).thenReturn(tempDir);
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
@@ -283,7 +284,7 @@ class FileServiceTest {
     @Test
     void uploadFileDeletesStoredFileWhenRepositoryReportsDuplicate(@TempDir Path tempDir) throws Exception {
         byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
-        when(config.getMaxUploadFileSize()).thenReturn(100);
+        when(config.getMaxUploadFileSize()).thenReturn(100L);
         when(config.getStoragePath()).thenReturn(tempDir);
         when(userRepository.getUserIdByUsername("alice")).thenReturn(42L);
         when(fileRepository.getRootFolderId(42L)).thenReturn(7L);
@@ -608,7 +609,8 @@ class FileServiceTest {
         assertEquals("11", trash.get(0).get("id"));
         assertEquals("application/octet-stream", trash.get(0).get("mimeType"));
         assertEquals("2026-02-01T00:00Z", trash.get(0).get("trashedAt"));
-        assertEquals("2026-03-03T00:00Z", trash.get(0).get("expiresAt"));
+        assertEquals("2026-02-08T00:00Z", trash.get(0).get("expiresAt"));
+        assertEquals(7, fileService.getTrashRetentionDays());
     }
 
     @Test
@@ -645,14 +647,14 @@ class FileServiceTest {
         when(fileRepository.getUserIdsWithTrashBefore(any())).thenReturn(List.of(1L, 2L));
         when(fileRepository.purgeTrash(eq(1L), isNull(), any())).thenReturn(new FileRepository.PurgeResult(2, List.of()));
         when(fileRepository.purgeTrash(eq(2L), isNull(), any())).thenReturn(new FileRepository.PurgeResult(1, List.of()));
-        Instant before = Instant.now().minus(FileService.TRASH_RETENTION);
+        Instant before = Instant.now().minus(java.time.Duration.ofDays(7));
 
         assertEquals(3, fileService.purgeExpiredTrash());
 
         ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
         verify(fileRepository).getUserIdsWithTrashBefore(cutoff.capture());
         assertFalse(cutoff.getValue().isBefore(before));
-        assertTrue(cutoff.getValue().isBefore(Instant.now().minus(FileService.TRASH_RETENTION).plusSeconds(1)));
+        assertTrue(cutoff.getValue().isBefore(Instant.now().minus(java.time.Duration.ofDays(7)).plusSeconds(1)));
     }
 
     // Minimal JPEG: SOI, APP1 Exif segment (big-endian TIFF with IFD0 -> Exif SubIFD holding

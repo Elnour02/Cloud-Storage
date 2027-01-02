@@ -17,5 +17,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 COPY --from=build /workspace/target/cloud-storage-1.0-SNAPSHOT.jar /app/app.jar
 COPY --from=build /workspace/target/dependency /app/dependency
 
-EXPOSE 8080
+ARG PORT=8080
+EXPOSE ${PORT}
 ENTRYPOINT ["java", "-cp", "/app/app.jar:/app/dependency/*", "io.github.elnour02.cloudstorage.Main"]

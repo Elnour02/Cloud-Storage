@@ -25,6 +25,8 @@ public class Main {
     public static void main(String[] args) {
 
         Config config = new Config();
+        // Stop here on a missing or invalid setting rather than on the first request that reads it
+        config.validate();
 
         Database database = new Database(config);
 
