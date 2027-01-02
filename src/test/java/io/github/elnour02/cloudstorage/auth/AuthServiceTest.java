@@ -77,6 +77,24 @@ class AuthServiceTest {
     }
 
     @Test
+    void loginForUnknownUserStillRunsOneArgon2HashLikeAWrongPassword() throws SQLException {
+        User alice = new User(1L, "alice", validHash("password1"), OffsetDateTime.now());
+        AuthService spied = org.mockito.Mockito.spy(authService);
+        when(userRepository.getUserByUsername("missing")).thenReturn(null);
+        when(userRepository.getUserByUsername("alice")).thenReturn(alice);
+
+        assertEquals(AuthResult.INVALID_CREDENTIALS, spied.login("missing", "password1"));
+        verify(spied, org.mockito.Mockito.times(1)).generateArgon2Hash(org.mockito.ArgumentMatchers.eq("password1"),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+        // A wrong password for an existing user does the same amount of hashing
+        org.mockito.Mockito.clearInvocations(spied);
+        assertEquals(AuthResult.INVALID_CREDENTIALS, spied.login("alice", "wrongpass1"));
+        verify(spied, org.mockito.Mockito.times(1)).generateArgon2Hash(org.mockito.ArgumentMatchers.eq("wrongpass1"),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void loginReturnsInvalidCredentialsForIncorrectPassword() throws SQLException {
         String encodedHash = validHash("different-password");
         User user = new User(1L, "alice", encodedHash, OffsetDateTime.now());

@@ -28,6 +28,10 @@ public class AuthService {
 
     private final UserRepository userRepo;
     private final Semaphore hashPermits;
+    // Checked instead of a real hash when the username does not exist, so that login takes as long as a wrong password
+    // for an existing user. Without it an unknown username returns in milliseconds instead of running Argon2, and the
+    // response time would reveal which usernames exist. Made from a random password, so nothing can match it
+    private final String dummyPasswordHash;
 
     public AuthService(UserRepository userRepository) {
         this.userRepo = userRepository;
@@ -41,6 +45,10 @@ public class AuthService {
         this.hashPermits = new Semaphore(maxConcurrentHashes, true);
 
         System.out.println("Maximum concurrent password hashes: " + maxConcurrentHashes);
+
+        byte[] randomPassword = new byte[32];
+        new SecureRandom().nextBytes(randomPassword);
+        this.dummyPasswordHash = hashPassword(Base64.getEncoder().encodeToString(randomPassword));
     }
 
     public AuthResult login(String username, String password) throws SQLException {
@@ -48,7 +56,12 @@ public class AuthService {
             return AuthResult.INVALID_INPUT;
 
         User user = userRepo.getUserByUsername(username);
-        if (user != null && verifyPassword(password, user.getPasswordHash()))
+        if (user == null) {
+            verifyPassword(password, dummyPasswordHash);
+            return AuthResult.INVALID_CREDENTIALS;
+        }
+
+        if (verifyPassword(password, user.getPasswordHash()))
             return AuthResult.SUCCESS;
 
         return AuthResult.INVALID_CREDENTIALS;
@@ -140,7 +153,8 @@ public class AuthService {
         }
     }
 
-    private void generateArgon2Hash(String password, byte[] salt, byte[] hash) {
+    // Package-private so tests can count how often a hash is computed
+    void generateArgon2Hash(String password, byte[] salt, byte[] hash) {
         byte[] passwordBytes = password.getBytes(StandardCharsets.UTF_8);
         Argon2Parameters parameters = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
                 .withVersion(Argon2Parameters.ARGON2_VERSION_13)
